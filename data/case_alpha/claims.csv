@@ -1,0 +1,2 @@
+claim_id,speaker,claim_text,claim_type,event_type,entity,window_start,window_end
+CLM-001,Simulated investigator test claim,No file was downloaded from banksecure-verification.com during the monitored period.,negative_event,download,banksecure-verification.com,2026-07-01 10:00:00,2026-07-01 10:25:00

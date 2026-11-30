@@ -1,0 +1,279 @@
+# TraceGraph
+
+## An Intelligent Evidence Correlation and Explainable Digital Forensic Investigation System
+
+TraceGraph is a Python-based digital forensic investigation prototype. It combines multi-source evidence indexing, entity extraction, a provenance-aware knowledge graph, chronological event reconstruction, cross-source correlation, rule-based contradiction checks, explainable findings, SHA-256 integrity verification and TF-IDF evidence retrieval in one workflow.
+
+**Feature details and post-prototype ideas:** see [`docs/FEATURES_AND_ROADMAP.md`](docs/FEATURES_AND_ROADMAP.md).
+
+**Important:** The included Case Alpha dataset is synthetic and intended only for demonstration. TraceGraph is an investigative aid, not a substitute for forensic acquisition procedures, examiner judgment or legal conclusions.
+
+---
+
+## 1. What is new in TraceGraph?
+
+The starting code supplied reusable modules for entity extraction, graph building, timeline fusion, browser-history categorization, STIX-style IOC export and TF-IDF retrieval. TraceGraph improves those modules and adds the features below.
+
+### 1.1 SHA-256 evidence integrity manifest
+
+Before analysis, TraceGraph calculates a SHA-256 digest and file size for every source file in the case directory and records them in `evidence_manifest.csv`. On later runs, it verifies the files against that baseline. It reports `UNCHANGED`, `MODIFIED`, `MISSING` or `NEW_FILE`.
+
+**Why it matters:** A reviewer can detect whether a source file changed after the baseline was created. This is an integrity check, not a complete legal chain-of-custody system; acquisition details, handlers, transfers and storage controls still need to be documented separately.
+
+### 1.2 Row-level evidence provenance
+
+Every CSV record receives a stable evidence reference such as `E-BROWSER-001` or `E-DOWNLOAD-001`. Each reference stores the original filename, CSV row number and record content in `evidence_index.json`.
+
+**Why it matters:** A timeline entry, correlation or generated finding can point back to the exact source record instead of producing a conclusion without a traceable origin.
+
+### 1.3 Cross-source event correlation
+
+TraceGraph normalizes hostnames and compares browser-history, download and network records. When the same domain appears in different source types within a configurable time window, the system creates a correlation record containing both evidence IDs, source types, timestamps and time gap.
+
+**Why it matters:** It helps an investigator notice that a website visit, file download and network connection may belong to the same event sequence. A shared domain and nearby timestamps do not prove causation, maliciousness or who performed the action.
+
+### 1.4 Rule-based contradiction detection
+
+An investigator can add claims to `claims.csv`. A claim can be marked as a `negative_event` (for example, "no file was downloaded") or `positive_event`, and scoped to an event type, entity and optional time window. TraceGraph compares that claim against supported event records.
+
+Supported `event_type` values:
+
+- `download` — checked against `downloads.csv`.
+- `browser_visit` — checked against `browser_history.csv`.
+- `network_connection` — checked against `network_logs.csv`.
+
+A negative claim with a matching event record is flagged as `CONTRADICTION`. A missing record is not treated as proof that the event did not occur. Positive claims that lack a matching record are marked `NOT_CORROBORATED`, not automatically false.
+
+**Why it matters:** Investigators can identify statements that appear inconsistent with recorded activity while keeping the scope and matching records visible. A flagged conflict is a review prompt, not proof of deception.
+
+### 1.5 Explainable, evidence-linked findings
+
+Every generated finding includes its rule identifier, a plain-language explanation, assessment type, supporting evidence IDs, source filenames, row numbers, record content and limitations. The report and dashboard use the same finding records.
+
+**Why it matters:** The reviewer can inspect why a finding exists and verify the source records behind it. The current prototype uses deterministic rules rather than a generative AI model.
+
+### 1.6 Investigation dashboard
+
+A self-contained HTML dashboard presents a case summary, timeline, knowledge graph, cross-source correlations, contradiction review, explainable findings, source evidence records, integrity manifest and searchable evidence. It runs locally in a browser and requires no cloud service or separate web framework.
+
+**Why it matters:** It gives the investigator one place to review outputs instead of opening many generated files separately.
+
+---
+
+## 2. Reused and improved features
+
+| Feature | Implementation in TraceGraph |
+|---|---|
+| Entity extraction | Regex-based extraction of emails, URLs, validated IPv4 addresses, hashes, filenames, times and domains from case text/CSV evidence |
+| Knowledge graph | NetworkX graph with evidence, event, entity and claim nodes; provenance-aware relationships |
+| Timeline reconstruction | Browser, download and network records sorted chronologically, retaining invalid timestamps for examiner review |
+| Browser-history categorization | Transparent keyword-based labels with caution against treating categories as proof of intent |
+| IOC export | Simplified STIX 2.1 indicator bundle for extracted IPs, URLs and recognized hash lengths |
+| Evidence retrieval | TF-IDF lexical ranking with evidence IDs and source row references; scores are not probabilities |
+| Investigation report | Markdown report with counts, correlations, contradictions, findings and examiner checklist |
+
+---
+
+## 3. Technology stack
+
+- **Language:** Python 3.10 or newer (Python 3.11–3.13 recommended; pipeline tested here with Python 3.13)
+- **Data processing:** Pandas
+- **Knowledge graph:** NetworkX
+- **Evidence retrieval:** Scikit-learn TF-IDF and cosine similarity
+- **Dashboard:** Self-contained HTML, CSS and JavaScript (offline-capable); Python standard-library local web server
+- **Integrity:** Python SHA-256 hashing
+- **Testing:** Pytest
+
+No cloud API key or paid AI service is required by the current implementation.
+
+---
+
+## 4. Project structure
+
+```text
+TraceGraph/
+├── README.md
+├── requirements.txt
+├── setup_windows.bat
+├── run_tracegraph.bat
+├── setup_linux.sh
+├── docs/
+│   └── FEATURES_AND_ROADMAP.md
+├── data/
+│   └── case_alpha/
+│       ├── browser_history.csv
+│       ├── claims.csv
+│       ├── conversation.txt
+│       ├── downloads.csv
+│       └── network_logs.csv
+├── scripts/
+│   ├── chain_of_custody.py
+│   ├── evidence_index.py
+│   ├── extract_entities.py
+│   ├── timeline_fusion.py
+│   ├── correlate_evidence.py
+│   ├── detect_contradictions.py
+│   ├── build_graph.py
+│   ├── build_stix_bundle.py
+│   ├── browser_profile_ai.py
+│   ├── forensic_rag.py
+│   ├── explainable_findings.py
+│   ├── generate_report.py
+│   ├── build_dashboard.py
+│   ├── serve_dashboard.py
+│   └── run_workbench.py
+├── tests/
+└── outputs/
+    └── case_alpha/  # Generated by the pipeline, including dashboard.html
+```
+
+---
+
+## 5. Setup on Windows
+
+Open Command Prompt in the extracted `TraceGraph` project folder.
+
+```bat
+py -3 -m venv .venv
+.venv\Scripts\activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+Run the complete analysis:
+
+```bat
+python -m scripts.run_workbench --case data\case_alpha
+```
+
+Open the generated dashboard by double-clicking `outputs\case_alpha\dashboard.html`.
+
+Alternatively, start a local server:
+
+```bat
+python -m scripts.serve_dashboard --case case_alpha
+```
+
+Then open `http://127.0.0.1:8000/dashboard.html` in your browser. The dashboard uses embedded case data and does not need an internet connection.
+
+Run `setup_windows.bat` for environment setup and the initial analysis. Use `run_tracegraph.bat` to rerun the analysis and start the local dashboard server.
+
+## 6. Setup on Linux
+
+```bash
+bash setup_linux.sh
+source .venv/bin/activate
+python -m scripts.serve_dashboard --case case_alpha
+```
+
+Open `http://127.0.0.1:8000/dashboard.html` in your browser, or open `outputs/case_alpha/dashboard.html` directly.
+
+---
+
+## 7. Run tests
+
+From the project root with the virtual environment active:
+
+```bash
+pytest -q
+```
+
+The tests cover entity extraction, cross-source correlation, contradiction detection, timeline provenance and integrity-manifest verification.
+
+---
+
+## 8. Working with a new case
+
+Create a new folder below `data/`, for example `data/case_beta/`. Add any supported evidence files using the schemas below. Then run:
+
+```bash
+python -m scripts.run_workbench --case data/case_beta
+```
+
+### `browser_history.csv`
+
+Required columns: `timestamp,title,url`
+
+### `downloads.csv`
+
+Recommended columns: `timestamp,filename,sha256,source_url,size_bytes`
+
+### `network_logs.csv`
+
+Recommended columns: `timestamp,src_ip,dst_ip,dst_port,protocol,domain,bytes_out,bytes_in`
+
+### `claims.csv`
+
+Required columns: `claim_id,speaker,claim_text,claim_type,event_type,entity,window_start,window_end`
+
+Use `negative_event` or `positive_event` for `claim_type`. Use `download`, `browser_visit` or `network_connection` for `event_type`. The entity field can be a hostname or a specific value such as a filename. Time-window values should use a consistent date/time format such as `YYYY-MM-DD HH:MM:SS`.
+
+### Text evidence
+
+`conversation.txt` can contain investigator notes or interview text. Each non-empty line is indexed as a narrative evidence item. The entity extractor also scans supported text/CSV content for common indicators.
+
+---
+
+## 9. Evidence integrity workflow
+
+On the first run, the pipeline creates `outputs/<case_name>/evidence_manifest.csv`. Subsequent runs verify source files against it and stop if any source file has changed, disappeared or been added.
+
+Verify manually:
+
+```bash
+python -m scripts.chain_of_custody --case data/case_alpha --out outputs/case_alpha --mode verify
+```
+
+If you intentionally replace or add source evidence, preserve the previous manifest as part of your records, document the change, then deliberately create a new baseline:
+
+```bash
+python -m scripts.chain_of_custody --case data/case_alpha --out outputs/case_alpha --mode create
+```
+
+Do not regenerate the baseline merely to make an integrity warning disappear. Investigators should retain the earlier hash manifest and document why a new baseline was created.
+
+---
+
+## 10. Output files
+
+| Output | Purpose |
+|---|---|
+| `evidence_manifest.csv` | SHA-256 integrity baseline |
+| `evidence_index.json` | Stable row-level evidence IDs and source references |
+| `entities.json` | Extracted entities and indicators |
+| `timeline.json` / `timeline.md` | Chronological events with evidence IDs |
+| `correlations.json` | Cross-source matches by normalized domain and time window |
+| `contradictions.json` | Claim-versus-record comparison results |
+| `explainable_findings.json` / `.md` | Findings, rules, limitations and supporting records |
+| `evidence_graph.graphml` / `.dot` | Provenance-aware graph exports |
+| `graph_summary.json` | Node and edge counts |
+| `stix_bundle.json` | Simplified STIX indicator bundle |
+| `browser_profile.json` / `.md` | Keyword-based browser categorization |
+| `rag_answer.json` | TF-IDF evidence retrieval result |
+| `tracegraph_investigation_report.md` | Consolidated report |
+
+---
+
+## 11. Demonstration scenario and expected behavior
+
+Case Alpha contains synthetic browser visits to `banksecure-verification.com`, a download from that domain and a network record referencing the same domain. The correlation module should find related cross-source records within the default 10-minute time window.
+
+`claims.csv` intentionally includes a **simulated investigator test claim** denying that a file was downloaded during the monitoring window. Since a matching download record exists, the contradiction module should flag a potential conflict and show the claim and download evidence references. This claim is deliberately included to demonstrate the feature; it is not a real witness statement.
+
+---
+
+## 12. Known limitations and future enhancements
+
+- The current parsers support the included CSV and text formats; browser database files, email containers, EVTX, PCAP and disk images need dedicated forensic ingestion adapters.
+- Correlation currently uses shared domains and time proximity. Future versions can add URL paths, file hashes, IPs, DNS records, identity resolution and configurable correlation rules.
+- Contradiction detection currently evaluates structured investigator claims. Natural-language claim extraction and semantic contradiction analysis are future work and should include examiner approval.
+- TF-IDF retrieval is lexical, not semantic or generative. A future optional local language model could draft explanations, but it must cite existing evidence IDs and must never invent records.
+- Timezone conversion and clock-drift estimation are not automatic. The investigator must verify source clock settings.
+- The SHA-256 manifest is an integrity baseline, not a complete chain-of-custody ledger.
+- The STIX export is a simplified indicator-only subset and should not be described as a complete STIX implementation.
+
+---
+
+## 13. Ethical use
+
+Use only evidence that you are authorized to examine. Preserve originals, document acquisition and handling, validate timestamps and hashes, and review every automated flag before reporting it. TraceGraph does not identify a person behind an IP address, determine intent, establish guilt or replace a qualified forensic examiner.

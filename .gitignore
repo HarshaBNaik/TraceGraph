@@ -1,0 +1,45 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.DS_Store
+Thumbs.db
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# IDE settings
+.idea/
+
+# Testing
+.coverage
+htmlcov/
+
+# Additional virtual environments
+.venv*/
+venv/
+env/
+
+# Private keys, credentials and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+secrets.*
+credentials*
+
+# Additional IDE, temporary and log files
+.vscode/
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+*.log
+
+# Generated pipeline outputs
+outputs/
+

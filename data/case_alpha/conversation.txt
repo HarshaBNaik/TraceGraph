@@ -1,0 +1,4 @@
+Alice: I received an urgent account verification email from support@banksecure.com.
+Bob: The headers show a sender IP of 192.168.10.45 and the landing URL http://banksecure-verification.com/login.
+Alice: I clicked the link at 10:15 AM but did not enter credentials. I later found AccountDetails.exe in Downloads.
+Bob: We will hash the file, preserve browser history, correlate DNS and HTTP logs, reset passwords, and document the chain of custody.

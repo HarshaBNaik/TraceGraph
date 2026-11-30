@@ -1,0 +1,2 @@
+timestamp,src_ip,dst_ip,dst_port,protocol,domain,bytes_out,bytes_in
+2026-07-01 10:20:22,10.10.4.23,192.168.10.45,443,TLS,banksecure-verification.com,982,5481
