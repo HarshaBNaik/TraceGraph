@@ -12,7 +12,13 @@ from backend.app.main import create_app
 @pytest.fixture
 def client(tmp_path) -> Iterator[TestClient]:
     database_url = URL.create("sqlite", database=str(tmp_path / "test_cases.db"))
-    with TestClient(create_app(database_url)) as test_client:
+    with TestClient(
+        create_app(
+            database_url,
+            evidence_root=tmp_path / "evidence",
+            max_upload_bytes=1024,
+        )
+    ) as test_client:
         yield test_client
 
 

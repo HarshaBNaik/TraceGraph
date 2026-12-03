@@ -2,20 +2,43 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi import Depends, FastAPI, File, HTTPException, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session, sessionmaker
 
+from backend.app.config import get_evidence_root, get_max_upload_bytes
 from backend.app.database import Base, create_database_engine
-from backend.app.models import Case
-from backend.app.schemas import CaseCreate, CaseRead
+from backend.app.ingestion.service import (
+    DuplicateEvidence,
+    EvidenceFileTooLarge,
+    MalformedEvidence,
+    UnsupportedEvidenceFormat,
+    UnsafeEvidenceFilename,
+    ingest_uploads,
+    remove_case_files,
+    resolve_stored_file,
+)
+from backend.app.models import Case, Evidence
+from backend.app.schemas import CaseCreate, CaseRead, EvidenceRead
 
 
-def create_app(database_url: str | URL | None = None) -> FastAPI:
+def create_app(
+    database_url: str | URL | None = None,
+    evidence_root: Path | None = None,
+    max_upload_bytes: int | None = None,
+) -> FastAPI:
     engine = create_database_engine(database_url)
     session_factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    active_evidence_root = evidence_root or get_evidence_root()
+    active_max_upload_bytes = (
+        max_upload_bytes if max_upload_bytes is not None else get_max_upload_bytes()
+    )
+    if active_max_upload_bytes <= 0:
+        raise ValueError("max_upload_bytes must be a positive integer.")
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -67,7 +90,82 @@ def create_app(database_url: str | URL | None = None) -> FastAPI:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found.")
         db.delete(case)
         db.commit()
+        remove_case_files(active_evidence_root, case_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.post(
+        "/api/cases/{case_id}/evidence",
+        response_model=list[EvidenceRead],
+        status_code=status.HTTP_201_CREATED,
+    )
+    def upload_case_evidence(
+        case_id: str,
+        files: list[UploadFile] = File(...),
+        db: Session = Depends(get_db),
+    ) -> list[Evidence]:
+        case = db.get(Case, case_id)
+        if case is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found.")
+        try:
+            return ingest_uploads(
+                db,
+                case,
+                files,
+                active_evidence_root,
+                active_max_upload_bytes,
+            )
+        except UnsupportedEvidenceFormat as exc:
+            raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=str(exc)) from exc
+        except UnsafeEvidenceFilename as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        except EvidenceFileTooLarge as exc:
+            raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=str(exc)) from exc
+        except DuplicateEvidence as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        except MalformedEvidence as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+
+    @app.get("/api/cases/{case_id}/evidence", response_model=list[EvidenceRead])
+    def list_case_evidence(case_id: str, db: Session = Depends(get_db)) -> list[Evidence]:
+        if db.get(Case, case_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found.")
+        return list(
+            db.scalars(
+                select(Evidence)
+                .where(Evidence.case_id == case_id)
+                .order_by(Evidence.uploaded_at.desc(), Evidence.evidence_id)
+            )
+        )
+
+    @app.get("/api/evidence/{evidence_id}", response_model=EvidenceRead)
+    def get_evidence(evidence_id: str, db: Session = Depends(get_db)) -> Evidence:
+        evidence = db.get(Evidence, evidence_id)
+        if evidence is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidence not found.")
+        return evidence
+
+    @app.get("/api/evidence/{evidence_id}/download")
+    def download_evidence(evidence_id: str, db: Session = Depends(get_db)) -> FileResponse:
+        evidence = db.get(Evidence, evidence_id)
+        if evidence is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidence not found.")
+        try:
+            stored_file = resolve_stored_file(active_evidence_root, evidence.stored_path)
+        except UnsafeEvidenceFilename as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Stored evidence path is invalid.",
+            ) from exc
+        if not stored_file.is_file():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="The preserved evidence file is missing from storage.",
+            )
+        return FileResponse(
+            stored_file,
+            media_type="application/octet-stream",
+            filename=evidence.original_filename,
+        )
 
     return app
 

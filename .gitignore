@@ -45,4 +45,5 @@ outputs/
 
 # Local case metadata database
 data/tracegraph_cases.db
+data/evidence/
 

@@ -103,6 +103,10 @@ TraceGraph/
 │   └── app/
 │       ├── config.py
 │       ├── database.py
+│       ├── ingestion/
+│       │   ├── adapters.py
+│       │   ├── forensic.py
+│       │   └── service.py
 │       ├── main.py
 │       ├── models.py
 │       └── schemas.py
@@ -165,7 +169,7 @@ Then open `http://127.0.0.1:8000/dashboard.html` in your browser. The dashboard 
 
 Run `setup_windows.bat` for environment setup and the initial analysis. Use `run_tracegraph.bat` to rerun the analysis and start the local dashboard server.
 
-### Local case-management API (Phase 2)
+### Local case-management and evidence API (Phases 2-3)
 
 Install the project dependencies from the project root:
 
@@ -180,7 +184,31 @@ python -m uvicorn backend.app.main:app --reload
 ```
 
 The API listens at `http://127.0.0.1:8000`. Case metadata is stored locally in
-`data\tracegraph_cases.db`. Set `TRACEGRAPH_DATABASE_PATH` to use a different local SQLite file.
+`data\tracegraph_cases.db`; set `TRACEGRAPH_DATABASE_PATH` to use another SQLite file.
+
+Evidence uploads are stored unchanged beneath `data\evidence\<case_id>\<evidence_id>\`.
+The default per-file limit is 25 MiB and can be changed with `TRACEGRAPH_MAX_UPLOAD_BYTES`;
+`TRACEGRAPH_EVIDENCE_ROOT` changes the local evidence storage directory.
+Upload at `POST /api/cases/{case_id}/evidence`; list with
+`GET /api/cases/{case_id}/evidence`, retrieve metadata with
+`GET /api/evidence/{evidence_id}`, and download the original with
+`GET /api/evidence/{evidence_id}/download`.
+
+Supported extensions are CSV, TSV, TXT, LOG, JSON, JSONL, PDF, EML, SQLite (`.sqlite`,
+`.sqlite3`, `.db`), EVTX, PCAP and PCAPNG. DNS text, CSV and JSON logs use their matching
+adapters; UDP DNS packets are also extracted from supported PCAP captures. The upload
+endpoint accepts at most 10 files per request and defaults to 25 MiB per file. Partial
+parser errors are recorded in evidence metadata. Fully malformed files are rejected.
+Image-only PDFs are retained, but OCR is not performed; EML attachments are listed but
+not extracted as separate evidence. Deleting a case also removes its associated evidence
+metadata and stored files.
+
+Run the ingestion tests or full suite from the project root:
+
+```bat
+python -m pytest tests\test_evidence_ingestion.py tests\test_backend_api.py
+python -m pytest
+```
 
 ## 6. Setup on Linux
 

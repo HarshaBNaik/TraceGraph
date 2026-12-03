@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine, URL, make_url
 from sqlalchemy.orm import DeclarativeBase
 
@@ -20,9 +20,16 @@ def create_database_engine(database_url: str | URL | None = None) -> Engine:
     if url.get_backend_name() != "sqlite":
         raise ValueError("TraceGraph case management supports SQLite only.")
 
-    connect_args = {}
-    connect_args["check_same_thread"] = False
+    connect_args = {"check_same_thread": False}
     if url.database and url.database != ":memory:" and not url.database.startswith("file:"):
         Path(url.database).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
 
-    return create_engine(url, connect_args=connect_args)
+    engine = create_engine(url, connect_args=connect_args)
+
+    @event.listens_for(engine, "connect")
+    def enable_sqlite_foreign_keys(connection, _record) -> None:
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    return engine
