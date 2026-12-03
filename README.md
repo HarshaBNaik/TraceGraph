@@ -99,6 +99,13 @@ TraceGraph/
 ├── setup_linux.sh
 ├── docs/
 │   └── FEATURES_AND_ROADMAP.md
+├── backend/
+│   └── app/
+│       ├── config.py
+│       ├── database.py
+│       ├── main.py
+│       ├── models.py
+│       └── schemas.py
 ├── data/
 │   └── case_alpha/
 │       ├── browser_history.csv
@@ -157,6 +164,23 @@ python -m scripts.serve_dashboard --case case_alpha
 Then open `http://127.0.0.1:8000/dashboard.html` in your browser. The dashboard uses embedded case data and does not need an internet connection.
 
 Run `setup_windows.bat` for environment setup and the initial analysis. Use `run_tracegraph.bat` to rerun the analysis and start the local dashboard server.
+
+### Local case-management API (Phase 2)
+
+Install the project dependencies from the project root:
+
+```bat
+python -m pip install -r requirements.txt
+```
+
+Start the API from the project root:
+
+```bat
+python -m uvicorn backend.app.main:app --reload
+```
+
+The API listens at `http://127.0.0.1:8000`. Case metadata is stored locally in
+`data\tracegraph_cases.db`. Set `TRACEGRAPH_DATABASE_PATH` to use a different local SQLite file.
 
 ## 6. Setup on Linux
 
