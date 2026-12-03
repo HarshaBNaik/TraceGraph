@@ -22,8 +22,15 @@ from backend.app.ingestion.service import (
     remove_case_files,
     resolve_stored_file,
 )
+from backend.app.investigation.service import run_investigation
 from backend.app.models import Case, Evidence
-from backend.app.schemas import CaseCreate, CaseRead, EvidenceRead
+from backend.app.schemas import (
+    CaseCreate,
+    CaseRead,
+    EvidenceRead,
+    InvestigationRequest,
+    InvestigationResponse,
+)
 
 
 def create_app(
@@ -165,6 +172,26 @@ def create_app(
             stored_file,
             media_type="application/octet-stream",
             filename=evidence.original_filename,
+        )
+
+    @app.post(
+        "/api/cases/{case_id}/investigate",
+        response_model=InvestigationResponse,
+    )
+    def investigate_case(
+        case_id: str,
+        payload: InvestigationRequest,
+        db: Session = Depends(get_db),
+    ) -> dict[str, object]:
+        if db.get(Case, case_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found.")
+        return run_investigation(
+            db,
+            case_id,
+            question=payload.question,
+            retrieval_mode=payload.retrieval_mode,
+            top_k=payload.top_k,
+            expand_graph=payload.expand_graph,
         )
 
     return app

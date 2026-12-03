@@ -85,7 +85,7 @@ def tfidf_retrieve(
 
 
 def retrieve(
-    case_dir: Path,
+    case_dir: Path | None,
     question: str,
     top_k: int = 5,
     out_dir: Path | None = None,
@@ -100,9 +100,15 @@ def retrieve(
     graph_data: dict[str, Any] | None = None,
     use_verbalized_tfidf: bool = True,
     positive_only: bool = False,
+    evidence_index: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Retrieve and validate forensic evidence using hybrid RRF and optional 1-hop graph expansion."""
-    raw_evidence = build_evidence_index(case_dir)
+    if evidence_index is not None:
+        raw_evidence = evidence_index
+    elif case_dir is not None:
+        raw_evidence = build_evidence_index(case_dir)
+    else:
+        raise ValueError("case_dir is required when no evidence_index is provided.")
     if not raw_evidence:
         return {
             "question": question,

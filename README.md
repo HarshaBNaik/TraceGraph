@@ -169,7 +169,7 @@ Then open `http://127.0.0.1:8000/dashboard.html` in your browser. The dashboard 
 
 Run `setup_windows.bat` for environment setup and the initial analysis. Use `run_tracegraph.bat` to rerun the analysis and start the local dashboard server.
 
-### Local case-management and evidence API (Phases 2-3)
+### Local case-management, evidence and investigation API (Phases 2-4)
 
 Install the project dependencies from the project root:
 
@@ -203,10 +203,32 @@ Image-only PDFs are retained, but OCR is not performed; EML attachments are list
 not extracted as separate evidence. Deleting a case also removes its associated evidence
 metadata and stored files.
 
+Investigate uploaded evidence with `POST /api/cases/{case_id}/investigate`:
+
+```json
+{
+  "question": "Which records mention example.test?",
+  "retrieval_mode": "hybrid",
+  "top_k": 5,
+  "expand_graph": true
+}
+```
+
+The response contains retrieved records, relevance scores, retrieval roles, source filenames,
+record references and uploaded evidence IDs. Graph-expanded records include their seed and
+shared-entity relationship. The investigation index and graph are built from that case's
+database records only; exact duplicate records are returned once with all source references.
+Hybrid investigations use a locally cached CPU embedding model only. If it is unavailable,
+the existing retrieval pipeline falls back to TF-IDF and reports that mode and warning.
+API graph expansion is a one-hop shared-entity projection; it does not run the file-based
+temporal correlation workbench.
+Investigation results are evidence retrieval, not forensic conclusions.
+
 Run the ingestion tests or full suite from the project root:
 
 ```bat
 python -m pytest tests\test_evidence_ingestion.py tests\test_backend_api.py
+python -m pytest tests\test_investigation_api.py
 python -m pytest
 ```
 
