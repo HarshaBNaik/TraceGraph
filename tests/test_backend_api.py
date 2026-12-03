@@ -73,3 +73,21 @@ def test_case_creation_validates_required_fields(client: TestClient):
 
     assert response.status_code == 422
     assert client.get("/api/cases").json() == []
+
+
+def test_cors_allows_only_the_local_frontend_origin(client: TestClient):
+    preflight = client.options(
+        "/api/cases",
+        headers={
+            "Origin": "http://127.0.0.1:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
+    assert "content-type" in preflight.headers["access-control-allow-headers"].lower()
+
+    disallowed = client.get("/api/cases", headers={"Origin": "http://localhost:5173"})
+    assert "access-control-allow-origin" not in disallowed.headers

@@ -169,6 +169,26 @@ Then open `http://127.0.0.1:8000/dashboard.html` in your browser. The dashboard 
 
 Run `setup_windows.bat` for environment setup and the initial analysis. Use `run_tracegraph.bat` to rerun the analysis and start the local dashboard server.
 
+### Frontend case and evidence workspace (Phase 5)
+
+The separate `frontend` directory contains a responsive HTML/CSS/vanilla JavaScript application with no npm dependencies. Cases and Evidence use the existing local API. The Dashboard figures/activity remain illustrative placeholders; Investigation, Reports and Settings are not connected in this phase. The selected case is held while navigating the application. The existing generated report dashboard remains at `outputs\case_alpha\dashboard.html`.
+
+Start the backend and frontend in separate Command Prompt windows from the project root. The backend uses the configured local SQLite database and evidence directory:
+
+```bat
+python -m uvicorn backend.app.main:app --reload
+```
+
+In the second window, start the frontend:
+
+```bat
+python -m http.server 5173 --directory frontend
+```
+
+Open `http://127.0.0.1:5173` in a browser. Use this exact local origin because the API only allows the development frontend origin `http://127.0.0.1:5173` for cross-origin requests. Keep both servers running; press `Ctrl+C` in each window to stop them. Serve the page over HTTP rather than opening `index.html` directly, so browser ES modules load correctly.
+
+On the Cases page, create/select a case to make it active. The Evidence page only lists or uploads files for that active case. Deleting a case also deletes its evidence metadata and stored originals, as described in the confirmation dialog.
+
 ### Local case-management, evidence and investigation API (Phases 2-4)
 
 Install the project dependencies from the project root:
