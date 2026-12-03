@@ -41,7 +41,7 @@ Produces a Markdown report containing processing counts, correlations, contradic
 
 | Enhancement | What it would add | Priority / complexity |
 |---|---|---|
-| Additional evidence adapters | Import `.eml` email, browser SQLite databases, Windows EVTX, DNS logs, PCAP summaries and selected JSON exports | High value; medium-to-high effort |
+| Additional evidence adapters | Extend the case API's existing CSV, JSON, EML, generic SQLite, EVTX and PCAP ingestion with browser-specific database schemas, disk images and additional source-specific normalization | High value; medium-to-high effort |
 | Advanced entity resolution | Recognize the same domain, file or account across alternate formats and partial identifiers | High value; medium effort |
 | Timezone and clock-drift analysis | Convert source times to a chosen reference zone and flag inconsistent device clocks | High value; medium effort |
 | Behavioral anomaly detection | Flag unusual event frequency, rare domains, downloads outside a baseline or unexpected sequences | Demonstration value; medium effort; requires careful false-positive handling |

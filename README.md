@@ -76,13 +76,14 @@ A self-contained HTML dashboard presents a case summary, timeline, knowledge gra
 
 ## 3. Technology stack
 
-- **Language:** Python 3.10 or newer (Python 3.11–3.13 recommended; pipeline tested here with Python 3.13)
-- **Data processing:** Pandas
+- **Language:** Python 3.10 or newer (the full test suite is validated here with Python 3.14)
+- **API and case storage:** FastAPI, Pydantic, SQLAlchemy and local SQLite
 - **Knowledge graph:** NetworkX
-- **Evidence retrieval:** Scikit-learn TF-IDF and cosine similarity
-- **Dashboard:** Self-contained HTML, CSS and JavaScript (offline-capable); Python standard-library local web server
+- **Evidence retrieval:** Scikit-learn TF-IDF and cosine similarity; optional local FastEmbed/ONNX CPU embeddings with TF-IDF fallback
+- **Frontend:** HTML, CSS and vanilla JavaScript ES modules
+- **Offline report dashboard:** Self-contained HTML, CSS and JavaScript; Python standard-library local web server
 - **Integrity:** Python SHA-256 hashing
-- **Testing:** Pytest
+- **Testing:** Pytest and Node.js built-in `node:test`
 
 No cloud API key or paid AI service is required by the current implementation.
 
@@ -107,9 +108,15 @@ TraceGraph/
 │       │   ├── adapters.py
 │       │   ├── forensic.py
 │       │   └── service.py
+│       ├── investigation/
+│       │   └── service.py
 │       ├── main.py
 │       ├── models.py
 │       └── schemas.py
+├── frontend/
+│   ├── index.html
+│   ├── css/
+│   └── js/
 ├── data/
 │   └── case_alpha/
 │       ├── browser_history.csv
@@ -174,6 +181,14 @@ Run `setup_windows.bat` for environment setup and the initial analysis. Use `run
 The separate `frontend` directory contains a responsive HTML/CSS/vanilla JavaScript application. Cases and Evidence use the local API, and Investigation submits case-scoped TF-IDF or Hybrid retrieval requests to the existing forensic engine. Investigation results show backend-reported status, warnings, scores, direct and graph-expanded records, and available provenance; they do not generate conclusions. The Dashboard derives case counts, evidence counts, processing status, and recent cases from the existing APIs; a recent activity feed is unavailable and is not fabricated. Reports links to the existing static `case_alpha` report and distinguishes it from live investigations. Settings remains informational. The selected case is held while navigating the application. The generated report at `outputs\case_alpha\dashboard.html` is preserved.
 
 Start the backend, frontend and static report server in separate Command Prompt windows from the project root. The backend uses the configured local SQLite database and evidence directory:
+
+Activate the virtual environment in each window before running the commands:
+
+```bat
+.venv\Scripts\activate
+```
+
+In the first window, start the backend:
 
 ```bat
 python -m uvicorn backend.app.main:app --reload
@@ -249,6 +264,15 @@ the existing retrieval pipeline falls back to TF-IDF and reports that mode and w
 API graph expansion is a one-hop shared-entity projection; it does not run the file-based
 temporal correlation workbench.
 Investigation results are evidence retrieval, not forensic conclusions.
+
+### End-to-end demonstration
+
+1. Start the backend, frontend and static report server using the commands above, then open `http://127.0.0.1:5173`.
+2. In **Cases**, create and select a case.
+3. In **Evidence**, upload at least two supported files, such as a CSV and a JSON file. Review their processing status, SHA-256 hashes and metadata, then download an original file.
+4. In **Investigation**, ask a question that matches one record, first using **TF-IDF** and then **Hybrid**. If the local embedding model is unavailable, confirm the response identifies the TF-IDF fallback.
+5. Inspect result provenance. When another record shares a recognized entity with a direct match, graph-expanded results are labeled separately and show the seed evidence and source references.
+6. In **Reports**, open the generated Case Alpha static dashboard. This offline workbench output is separate from API-managed cases and live investigations.
 
 Run the ingestion tests or full suite from the project root:
 
@@ -371,7 +395,7 @@ Case Alpha contains synthetic browser visits to `banksecure-verification.com`, a
 
 ## 12. Known limitations and future enhancements
 
-- The current parsers support the included CSV and text formats; browser database files, email containers, EVTX, PCAP and disk images need dedicated forensic ingestion adapters.
+- Case API ingestion accepts CSV, TSV, TXT, LOG, JSON, JSONL, PDF, EML, SQLite, EVTX, PCAP and PCAPNG. TXT/LOG support line-oriented text and Zeek-style tab-separated logs. SQLite files are read-only and ingested as generic table records; browser-specific schema normalization is not included. PDF text is extracted without OCR, and EML attachment metadata is listed without extracting attachments as separate evidence. PCAP parsing supports selected link types and extracts UDP DNS details; this is not full packet or protocol analysis. Disk images and additional source-specific adapters are not supported.
 - Correlation currently uses shared domains and time proximity. Future versions can add URL paths, file hashes, IPs, DNS records, identity resolution and configurable correlation rules.
 - Contradiction detection currently evaluates structured investigator claims. Natural-language claim extraction and semantic contradiction analysis are future work and should include examiner approval.
 - TF-IDF retrieval is lexical, not semantic or generative. A future optional local language model could draft explanations, but it must cite existing evidence IDs and must never invent records.
