@@ -191,8 +191,8 @@ def evaluate_retrieval(
         "tfidf_verbalized": "Verbalized TF-IDF lexical retrieval (natural-language descriptions + raw values)",
     }
     mode_configs: list[tuple[str, dict[str, Any]]] = [
-        ("tfidf_raw", {"mode": "tfidf", "use_verbalized_tfidf": False, "expand_graph": False, "top_k": max_k}),
-        ("tfidf_verbalized", {"mode": "tfidf", "use_verbalized_tfidf": True, "expand_graph": False, "top_k": max_k}),
+        ("tfidf_raw", {"mode": "tfidf", "use_verbalized_tfidf": False, "positive_only": True, "expand_graph": False, "top_k": max_k}),
+        ("tfidf_verbalized", {"mode": "tfidf", "use_verbalized_tfidf": True, "positive_only": True, "expand_graph": False, "top_k": max_k}),
     ]
     if semantic_available:
         mode_descriptions.update({

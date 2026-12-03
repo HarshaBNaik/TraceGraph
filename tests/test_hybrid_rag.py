@@ -532,3 +532,35 @@ def test_raw_vs_verbalized_tfidf_evaluation():
     )
     assert focused["summary"]["tfidf_raw"]["recall@5"] == 0.0
     assert focused["summary"]["tfidf_verbalized"]["recall@1"] == 1.0
+
+
+def test_tfidf_evaluation_excludes_zero_score_results():
+    benchmark = [{
+        "id": "Q2",
+        "question": "Which web pages did the user open before the executable was saved?",
+        "expected_ids": ["E-BROWSER-001", "E-BROWSER-002"],
+    }]
+    report = evaluate_retrieval(
+        SAMPLE_CASE,
+        benchmark=benchmark,
+        embedder=_make_keyword_mock_embedder(),
+    )
+
+    for use_verbalized, mode_name in (
+        (False, "tfidf_raw"),
+        (True, "tfidf_verbalized"),
+    ):
+        normal_retrieval = retrieve(
+            SAMPLE_CASE,
+            benchmark[0]["question"],
+            mode="tfidf",
+            top_k=5,
+            expand_graph=False,
+            use_verbalized_tfidf=use_verbalized,
+        )
+        normal_by_id = {item["evidence_id"]: item for item in normal_retrieval["top_evidence"]}
+        assert all(normal_by_id[evidence_id]["score"] == 0.0 for evidence_id in benchmark[0]["expected_ids"])
+
+        query_result = report["per_query"][mode_name][0]
+        assert not set(benchmark[0]["expected_ids"]).intersection(query_result["retrieved_ids"])
+        assert query_result["recall@5"] == 0.0

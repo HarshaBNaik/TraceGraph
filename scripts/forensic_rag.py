@@ -99,6 +99,7 @@ def retrieve(
     embedder: Any = None,
     graph_data: dict[str, Any] | None = None,
     use_verbalized_tfidf: bool = True,
+    positive_only: bool = False,
 ) -> dict[str, Any]:
     """Retrieve and validate forensic evidence using hybrid RRF and optional 1-hop graph expansion."""
     raw_evidence = build_evidence_index(case_dir)
@@ -170,7 +171,7 @@ def retrieve(
             evidence,
             question,
             top_k=top_k,
-            positive_only=False,
+            positive_only=positive_only,
             use_verbalized=use_verbalized_tfidf,
         )
         if mode == "tfidf":
