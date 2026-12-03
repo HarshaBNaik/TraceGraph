@@ -1,49 +1,126 @@
-const recentCases = [
-  { name: "Sample case placeholder 01", detail: "Illustrative case entry", status: "Placeholder" },
-  { name: "Sample case placeholder 02", detail: "Illustrative case entry", status: "Placeholder" },
-  { name: "Sample case placeholder 03", detail: "Illustrative case entry", status: "Placeholder" },
-];
+import { api } from "../api.js";
+import { getActiveCase } from "../case-state.js";
+import { escapeHtml, renderErrorState, renderLoadingState } from "../ui.js";
 
-const recentActivity = [
-  { title: "Example case activity", detail: "Illustrative entry · no live event" },
-  { title: "Example evidence activity", detail: "Illustrative entry · no live event" },
-  { title: "Example investigation activity", detail: "Illustrative entry · no live event" },
-];
-
-function renderMetric(label, value) {
-  return `
-    <article class="metric-card">
-      <div class="metric-label-row">
-        <span>${label}</span>
-        <span class="placeholder-tag">Placeholder</span>
-      </div>
-      <strong class="metric-value">${value}</strong>
-      <span class="metric-note">Illustrative value · not connected to the backend</span>
-    </article>
-  `;
+function isCaseRecord(record) {
+  return record
+    && typeof record === "object"
+    && typeof record.case_id === "string"
+    && typeof record.name === "string"
+    && typeof record.status === "string"
+    && typeof record.created_at === "string"
+    && typeof record.updated_at === "string";
 }
 
-export function renderDashboard() {
-  return `
-    <header class="page-heading">
-      <div>
-        <p class="eyebrow">OVERVIEW</p>
-        <h1>Investigation overview</h1>
-        <p>A focused workspace for case records, evidence, and forensic review.</p>
+function dateValue(value) {
+  const timestamp = Date.parse(value);
+  return Number.isNaN(timestamp) ? 0 : timestamp;
+}
+
+function displayDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value ?? "—") : date.toLocaleString();
+}
+
+export async function loadDashboardData(apiClient = api) {
+  const cases = await apiClient.listCases();
+  if (!Array.isArray(cases) || cases.some((record) => !isCaseRecord(record))) {
+    throw new Error("The API returned an invalid case list.");
+  }
+
+  const evidenceLists = await Promise.all(cases.map(async (caseRecord) => {
+    const records = await apiClient.listEvidence(caseRecord.case_id);
+    if (
+      !Array.isArray(records)
+      || records.some((record) => (
+        !record
+        || typeof record !== "object"
+        || record.case_id !== caseRecord.case_id
+        || typeof record.evidence_id !== "string"
+        || typeof record.processing_status !== "string"
+      ))
+    ) {
+      throw new Error(`The API returned invalid or cross-case evidence for "${caseRecord.name}".`);
+    }
+    return records;
+  }));
+  const evidence = evidenceLists.flat();
+  const processingCounts = new Map();
+  for (const record of evidence) {
+    processingCounts.set(
+      record.processing_status,
+      (processingCounts.get(record.processing_status) || 0) + 1,
+    );
+  }
+
+  const recentCases = [...cases]
+    .sort((left, right) => dateValue(right.updated_at) - dateValue(left.updated_at))
+    .slice(0, 5);
+
+  return {
+    totalCases: cases.length,
+    totalEvidence: evidence.length,
+    recentCases,
+    processingCounts: [...processingCounts.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([status, count]) => ({ status, count })),
+  };
+}
+
+export function renderDashboardData(data, activeCaseId = null) {
+  const recentCases = data.recentCases.length
+    ? `
+      <div class="case-list">
+        ${data.recentCases.map((record) => `
+          <div class="case-row dashboard-case-row">
+            <div>
+              <span class="case-name">${escapeHtml(record.name)}</span>
+              <span class="case-meta">${escapeHtml(record.status)} · Updated ${escapeHtml(displayDate(record.updated_at))}</span>
+            </div>
+            ${record.case_id === activeCaseId
+              ? '<span class="state-chip active-case-tag">Active case</span>'
+              : ""}
+          </div>
+        `).join("")}
       </div>
-    </header>
+    `
+    : `
+      <div class="empty-state compact-empty" role="status">
+        <p class="eyebrow">NO CASES</p>
+        <h3>No cases have been created</h3>
+        <p>Create a case to begin organizing evidence.</p>
+        <a class="button button-primary" href="#cases">Open case management</a>
+      </div>
+    `;
 
-    <div class="placeholder-banner" role="note" aria-label="Placeholder data notice">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 3 2.8 20h18.4L12 3z"/>
-        <path d="M12 9v5M12 17.5h.01"/>
-      </svg>
-      <span><strong>Dashboard preview only.</strong> Figures, case entries, and activity below are illustrative placeholders and are not live backend data. Use the Cases and Evidence pages for API-backed case and evidence records.</span>
-    </div>
+  const processingStatus = data.processingCounts.length
+    ? `
+      <ul class="processing-summary">
+        ${data.processingCounts.map(({ status, count }) => `
+          <li><span>${escapeHtml(status)}</span><strong>${count}</strong></li>
+        `).join("")}
+      </ul>
+    `
+    : `
+      <div class="empty-state compact-empty" role="status">
+        <p class="eyebrow">NO EVIDENCE</p>
+        <h3>No uploaded evidence files</h3>
+        <p>Processing status will appear after files are uploaded to a case.</p>
+      </div>
+    `;
 
-    <section class="metrics-grid" aria-label="Placeholder dashboard statistics">
-      ${renderMetric("Total cases", "08")}
-      ${renderMetric("Total evidence files", "34")}
+  return `
+    <section class="metrics-grid" aria-label="Live dashboard statistics">
+      <article class="metric-card">
+        <div class="metric-label-row"><span>Total cases</span><span class="live-tag">LIVE</span></div>
+        <strong class="metric-value">${data.totalCases}</strong>
+        <span class="metric-note">Local case records</span>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label-row"><span>Total evidence files</span><span class="live-tag">LIVE</span></div>
+        <strong class="metric-value">${data.totalEvidence}</strong>
+        <span class="metric-note">Across all local cases</span>
+      </article>
     </section>
 
     <div class="dashboard-grid">
@@ -51,50 +128,30 @@ export function renderDashboard() {
         <div class="panel-heading">
           <div>
             <h2 id="recent-cases-heading">Recent cases</h2>
-            <p>Illustrative entries only</p>
+            <p>Ordered by last updated time</p>
           </div>
-          <span class="quiet-label">PLACEHOLDER</span>
+          <a class="quiet-label dashboard-view-link" href="#cases">View all</a>
         </div>
-        <div class="case-list">
-          ${recentCases.map((item) => `
-            <div class="case-row">
-              <div>
-                <span class="case-name">${item.name}</span>
-                <span class="case-meta">${item.detail}</span>
-              </div>
-              <span class="placeholder-tag">${item.status}</span>
-            </div>
-          `).join("")}
-        </div>
+        ${recentCases}
       </section>
-
-      <section class="panel" aria-labelledby="recent-activity-heading">
+      <section class="panel" aria-labelledby="processing-status-heading">
         <div class="panel-heading">
           <div>
-            <h2 id="recent-activity-heading">Recent activity</h2>
-            <p>No live activity is available</p>
+            <h2 id="processing-status-heading">Evidence processing</h2>
+            <p>Status reported by evidence ingestion</p>
           </div>
-          <span class="quiet-label">PLACEHOLDER</span>
         </div>
-        <div class="activity-list">
-          ${recentActivity.map((item) => `
-            <div class="activity-row">
-              <span class="activity-marker" aria-hidden="true"></span>
-              <div class="activity-copy">
-                <strong>${item.title}</strong>
-                <span>${item.detail}</span>
-              </div>
-            </div>
-          `).join("")}
-        </div>
+        ${processingStatus}
       </section>
     </div>
+
+    <p class="dashboard-limitation">A recent activity feed is not available through the current API; no activity is inferred.</p>
 
     <section aria-labelledby="quick-actions-heading">
       <div class="panel-heading quick-actions-heading">
         <div>
           <h2 id="quick-actions-heading">Quick actions</h2>
-          <p>Open the case and evidence management workspaces.</p>
+          <p>Continue with case management, evidence review, or investigation.</p>
         </div>
       </div>
       <div class="quick-actions">
@@ -105,17 +162,76 @@ export function renderDashboard() {
         </a>
         <a class="quick-action" href="#evidence">
           <span class="quick-action-icon" aria-hidden="true">02</span>
-          <strong>Review evidence area</strong>
+          <strong>Review evidence</strong>
           <span>Upload and review evidence for the active case</span>
         </a>
         <a class="quick-action" href="#investigation">
           <span class="quick-action-icon" aria-hidden="true">03</span>
-          <strong>Open investigation</strong>
-          <span>Preview only · no investigation will run</span>
+          <strong>Run investigation</strong>
+          <span>Retrieve case-scoped evidence with source provenance</span>
         </a>
       </div>
     </section>
-
-    <footer class="page-footer">TraceGraph frontend foundation · Phase 5.1 preview</footer>
+    <footer class="page-footer">TraceGraph local forensic workspace</footer>
   `;
+}
+
+export function renderDashboard() {
+  return `
+    <header class="page-heading">
+      <div>
+        <p class="eyebrow">OVERVIEW</p>
+        <h1>Investigation overview</h1>
+        <p>Live case and evidence information from the local TraceGraph API.</p>
+      </div>
+      <div class="page-actions">
+        <button class="button" type="button" data-action="refresh-dashboard">Refresh</button>
+      </div>
+    </header>
+    <div id="dashboard-data">${renderLoadingState("Loading cases and evidence from the local API.")}</div>
+  `;
+}
+
+export function mountDashboardPage(container) {
+  const state = { mounted: true, requestSequence: 0 };
+
+  async function refresh() {
+    const requestId = ++state.requestSequence;
+    const region = container.querySelector("#dashboard-data");
+    region.innerHTML = renderLoadingState("Loading cases and evidence from the local API.");
+
+    try {
+      const data = await loadDashboardData();
+      if (!state.mounted || requestId !== state.requestSequence || !container.isConnected) {
+        return;
+      }
+      region.innerHTML = renderDashboardData(data, getActiveCase()?.case_id);
+    } catch (error) {
+      if (!state.mounted || requestId !== state.requestSequence || !container.isConnected) {
+        return;
+      }
+      region.innerHTML = `
+        ${renderErrorState("Could not load dashboard data", error.message)}
+        <button class="button retry-button" type="button" data-action="refresh-dashboard">Try again</button>
+      `;
+    }
+  }
+
+  const handleClick = (event) => {
+    if (event.target.closest('[data-action="refresh-dashboard"]')) {
+      refresh();
+    }
+  };
+  const handleCaseChange = () => refresh();
+
+  container.addEventListener("click", handleClick);
+  window.addEventListener("tracegraph:active-case-changed", handleCaseChange);
+  refresh();
+
+  return () => {
+    state.mounted = false;
+    state.requestSequence += 1;
+    container.removeEventListener("click", handleClick);
+    window.removeEventListener("tracegraph:active-case-changed", handleCaseChange);
+  };
 }

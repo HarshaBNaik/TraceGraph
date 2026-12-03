@@ -112,4 +112,11 @@ export const api = {
       responseType: "blob",
     });
   },
+
+  investigateCase(caseId, investigation) {
+    return request(`/api/cases/${encodeURIComponent(caseId)}/investigate`, {
+      method: "POST",
+      json: investigation,
+    });
+  },
 };

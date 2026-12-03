@@ -1,18 +1,22 @@
 import { renderNavigation, setActiveNavigation, setupSidebar } from "./navigation.js";
-import { renderDashboard } from "./pages/dashboard.js";
+import { mountDashboardPage, renderDashboard } from "./pages/dashboard.js";
 import { mountCasesPage, renderCases } from "./pages/cases.js";
 import { mountEvidencePage, renderEvidence } from "./pages/evidence.js";
-import { renderInvestigation } from "./pages/investigation.js";
-import { renderReports } from "./pages/reports.js";
+import { mountInvestigationPage, renderInvestigation } from "./pages/investigation.js";
+import { mountReportsPage, renderReports } from "./pages/reports.js";
 import { renderSettings } from "./pages/settings.js";
 import { initializeActiveCaseIndicator } from "./case-state.js";
 
 const pages = {
-  dashboard: { title: "Dashboard", render: renderDashboard },
+  dashboard: { title: "Dashboard", render: renderDashboard, mount: mountDashboardPage },
   cases: { title: "Cases", render: renderCases, mount: mountCasesPage },
   evidence: { title: "Evidence", render: renderEvidence, mount: mountEvidencePage },
-  investigation: { title: "Investigation", render: renderInvestigation },
-  reports: { title: "Reports", render: renderReports },
+  investigation: {
+    title: "Investigation",
+    render: renderInvestigation,
+    mount: mountInvestigationPage,
+  },
+  reports: { title: "Reports", render: renderReports, mount: mountReportsPage },
   settings: { title: "Settings", render: renderSettings },
 };
 
