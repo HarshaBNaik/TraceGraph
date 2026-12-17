@@ -47,6 +47,7 @@ class InvestigationRequest(BaseModel):
     retrieval_mode: Literal["tfidf", "hybrid"] = "hybrid"
     top_k: int = Field(default=5, ge=1, le=100)
     expand_graph: bool = True
+    generate_answer: bool = False
 
 
 class InvestigationSourceReference(BaseModel):
@@ -85,3 +86,4 @@ class InvestigationResponse(BaseModel):
     warnings: list[str]
     validation: dict[str, Any]
     limitation: str
+    answer: dict[str, Any] | None = None

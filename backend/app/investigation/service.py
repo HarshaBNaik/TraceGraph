@@ -13,6 +13,7 @@ from backend.app.models import Evidence, EvidenceRecord
 from scripts.common import normalize_domain
 from scripts.extract_entities import extract
 from scripts.forensic_rag import retrieve
+from scripts.rag_generate import generate_answer as generate_rag_answer
 
 DOMAIN_PATTERN = re.compile(
     r"(?<![A-Za-z0-9_-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)"
@@ -209,6 +210,7 @@ def run_investigation(
     top_k: int = 5,
     expand_graph: bool = True,
     embedder: Any = None,
+    generate_answer: bool = False,
 ) -> dict[str, Any]:
     evidence_index, provenance_by_id, errors = load_case_evidence_index(db, case_id)
     graph_data = _case_graph_data(evidence_index) if expand_graph else None
@@ -262,6 +264,19 @@ def run_investigation(
     else:
         processing_status = "completed"
 
+    answer = None
+    if generate_answer:
+        answer_evidence = [
+            {
+                "evidence_id": item["evidence_id"],
+                "source_file": item["source_filename"],
+                "row_number": item["row_number"],
+                "record": item["record"],
+            }
+            for item in retrieved_evidence
+        ]
+        answer = generate_rag_answer(question, answer_evidence)
+
     return {
         "question": question,
         "case_id": case_id,
@@ -276,4 +291,5 @@ def run_investigation(
         "warnings": list(dict.fromkeys(warnings)),
         "validation": result["validation"],
         "limitation": result["limitation"],
+        "answer": answer,
     }

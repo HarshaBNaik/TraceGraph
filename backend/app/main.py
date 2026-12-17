@@ -199,6 +199,7 @@ def create_app(
             retrieval_mode=payload.retrieval_mode,
             top_k=payload.top_k,
             expand_graph=payload.expand_graph,
+            generate_answer=payload.generate_answer,
         )
 
     return app

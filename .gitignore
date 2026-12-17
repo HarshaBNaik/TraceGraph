@@ -47,3 +47,6 @@ outputs/
 data/tracegraph_cases.db
 data/evidence/
 
+
+tracegraph_bundle.txt
+bundle.py

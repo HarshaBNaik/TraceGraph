@@ -76,6 +76,7 @@ def test_investigation_retrieves_csv_with_file_and_record_provenance(client: Tes
     result = response.json()
     assert result["processing_status"] == "completed"
     assert result["retrieval_mode"] == "tfidf"
+    assert result["answer"] is None
     assert len(result["retrieved_evidence"]) == 1
     finding = result["retrieved_evidence"][0]
     assert finding["source_filename"] == "dns_events.csv"
@@ -89,6 +90,46 @@ def test_investigation_retrieves_csv_with_file_and_record_provenance(client: Tes
     }]
     assert finding["retrieval_role"] == "retrieved"
     assert finding["relevance_score"] > 0
+
+
+def test_investigation_can_generate_answer_when_requested(client: TestClient, monkeypatch):
+    import backend.app.investigation.service as investigation_service
+
+    case_id = create_case(client)
+    upload(client, case_id, "dns_events.csv", b"event,domain\nDNS query,example.test\n")
+    generated = {}
+
+    def fake_generate_answer(question, evidence_items):
+        generated["question"] = question
+        generated["evidence_items"] = evidence_items
+        return {
+            "available": True,
+            "model": "test-model",
+            "answer": "A DNS query referenced example.test [E-CSV-001].",
+            "cited_ids": ["E-CSV-001"],
+            "invalid_cited_ids": [],
+            "uncited": False,
+            "valid": True,
+            "warning": None,
+            "limitation": "Test answer.",
+        }
+
+    monkeypatch.setattr(investigation_service, "generate_rag_answer", fake_generate_answer)
+    response = client.post(
+        f"/api/cases/{case_id}/investigate",
+        json={
+            "question": "DNS query example.test",
+            "retrieval_mode": "tfidf",
+            "expand_graph": False,
+            "generate_answer": True,
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["answer"]["valid"] is True
+    assert generated["question"] == "DNS query example.test"
+    assert generated["evidence_items"][0]["evidence_id"] == result["retrieved_evidence"][0]["evidence_id"]
 
 
 def test_investigation_retrieves_txt_records(client: TestClient):

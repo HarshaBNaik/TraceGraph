@@ -2,7 +2,7 @@
 
 ## An Intelligent Evidence Correlation and Explainable Digital Forensic Investigation System
 
-TraceGraph is a Python-based digital forensic investigation prototype. It combines multi-source evidence indexing, entity extraction, a provenance-aware knowledge graph, chronological event reconstruction, cross-source correlation, rule-based contradiction checks, explainable findings, SHA-256 integrity verification and TF-IDF evidence retrieval in one workflow.
+TraceGraph is a Python-based digital forensic investigation prototype. It combines multi-source evidence indexing, entity extraction, a provenance-aware knowledge graph, chronological event reconstruction, cross-source correlation, rule-based contradiction checks, explainable findings, SHA-256 integrity verification, hybrid evidence retrieval and optional cited answer generation with a local LLM.
 
 **Feature details and post-prototype ideas:** see [`docs/FEATURES_AND_ROADMAP.md`](docs/FEATURES_AND_ROADMAP.md).
 
@@ -50,7 +50,7 @@ A negative claim with a matching event record is flagged as `CONTRADICTION`. A m
 
 Every generated finding includes its rule identifier, a plain-language explanation, assessment type, supporting evidence IDs, source filenames, row numbers, record content and limitations. The report and dashboard use the same finding records.
 
-**Why it matters:** The reviewer can inspect why a finding exists and verify the source records behind it. The current prototype uses deterministic rules rather than a generative AI model.
+**Why it matters:** The reviewer can inspect why a finding exists and verify the source records behind it. These findings remain deterministic; optional local LLM answers are a separate step and must cite retrieved evidence IDs.
 
 ### 1.6 Investigation dashboard
 
@@ -69,7 +69,7 @@ A self-contained HTML dashboard presents a case summary, timeline, knowledge gra
 | Timeline reconstruction | Browser, download and network records sorted chronologically, retaining invalid timestamps for examiner review |
 | Browser-history categorization | Transparent keyword-based labels with caution against treating categories as proof of intent |
 | IOC export | Simplified STIX 2.1 indicator bundle for extracted IPs, URLs and recognized hash lengths |
-| Evidence retrieval | TF-IDF lexical ranking with evidence IDs and source row references; scores are not probabilities |
+| Evidence retrieval and generation | Hybrid TF-IDF + local embedding retrieval, Reciprocal Rank Fusion (RRF), 1-hop graph expansion and optional Ollama local LLM answers with automatic citation validation |
 | Investigation report | Markdown report with counts, correlations, contradictions, findings and examiner checklist |
 
 ---
@@ -79,13 +79,14 @@ A self-contained HTML dashboard presents a case summary, timeline, knowledge gra
 - **Language:** Python 3.10 or newer (the full test suite is validated here with Python 3.14)
 - **API and case storage:** FastAPI, Pydantic, SQLAlchemy and local SQLite
 - **Knowledge graph:** NetworkX
-- **Evidence retrieval:** Scikit-learn TF-IDF and cosine similarity; optional local FastEmbed/ONNX CPU embeddings with TF-IDF fallback
+- **Evidence retrieval:** TF-IDF + optional local FastEmbed/ONNX CPU embeddings, fused with RRF and supplemented by 1-hop graph expansion
+- **Answer generation:** Optional local Ollama model; generated citations are checked against retrieved evidence IDs
 - **Frontend:** HTML, CSS and vanilla JavaScript ES modules
 - **Offline report dashboard:** Self-contained HTML, CSS and JavaScript; Python standard-library local web server
 - **Integrity:** Python SHA-256 hashing
 - **Testing:** Pytest and Node.js built-in `node:test`
 
-No cloud API key or paid AI service is required by the current implementation.
+No cloud API key or paid AI service is required. Answer generation requires a locally installed Ollama runtime and model; without it, retrieval continues to work and generation reports a warning.
 
 ---
 
@@ -135,6 +136,11 @@ TraceGraph/
 │   ├── build_stix_bundle.py
 │   ├── browser_profile_ai.py
 │   ├── forensic_rag.py
+│   ├── rag_hybrid.py
+│   ├── rag_semantic.py
+│   ├── rag_verbalizer.py
+│   ├── rag_eval.py
+│   ├── rag_generate.py
 │   ├── explainable_findings.py
 │   ├── generate_report.py
 │   ├── build_dashboard.py
@@ -158,6 +164,23 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
+Install Ollama from [ollama.com/download](https://ollama.com/download), start the local Ollama application, then download the default model:
+
+```bat
+ollama pull gemma3:4b
+```
+
+Generate a cited answer for Case Alpha (retrieval and generation are both local):
+
+```bat
+python -m scripts.rag_generate --case data\case_alpha --out outputs\case_alpha --question "Which file was downloaded from the suspicious domain?"
+```
+
+The command saves the unchanged retrieval result plus a `generation` block to
+`outputs\case_alpha\rag_answer.json`. It validates citations against only the IDs in
+the retrieved records. If Ollama is unavailable or the model is missing, it reports a
+warning and suggests `ollama pull gemma3:4b`.
+
 Run the complete analysis:
 
 ```bat
@@ -178,7 +201,7 @@ Run `setup_windows.bat` for environment setup and the initial analysis. Use `run
 
 ### Frontend case and evidence workspace (Phases 5.1-5.4)
 
-The separate `frontend` directory contains a responsive HTML/CSS/vanilla JavaScript application. Cases and Evidence use the local API, and Investigation submits case-scoped TF-IDF or Hybrid retrieval requests to the existing forensic engine. Investigation results show backend-reported status, warnings, scores, direct and graph-expanded records, and available provenance; they do not generate conclusions. The Dashboard derives case counts, evidence counts, processing status, and recent cases from the existing APIs; a recent activity feed is unavailable and is not fabricated. Reports links to the existing static `case_alpha` report and distinguishes it from live investigations. Settings remains informational. The selected case is held while navigating the application. The generated report at `outputs\case_alpha\dashboard.html` is preserved.
+The separate `frontend` directory contains a responsive HTML/CSS/vanilla JavaScript application. Cases and Evidence use the local API, and Investigation submits case-scoped TF-IDF or Hybrid retrieval requests to the existing forensic engine. Investigation results show backend-reported status, warnings, scores, direct and graph-expanded records, and available provenance; the frontend does not request generated answers. The API can optionally generate a cited answer when `generate_answer` is true in an investigation request. The Dashboard derives case counts, evidence counts, processing status, and recent cases from the existing APIs; a recent activity feed is unavailable and is not fabricated. Reports links to the existing static `case_alpha` report and distinguishes it from live investigations. Settings remains informational. The selected case is held while navigating the application. The generated report at `outputs\case_alpha\dashboard.html` is preserved.
 
 Start the backend, frontend and static report server in separate Command Prompt windows from the project root. The backend uses the configured local SQLite database and evidence directory:
 
@@ -251,19 +274,22 @@ Investigate uploaded evidence with `POST /api/cases/{case_id}/investigate`:
   "question": "Which records mention example.test?",
   "retrieval_mode": "hybrid",
   "top_k": 5,
-  "expand_graph": true
+  "expand_graph": true,
+  "generate_answer": false
 }
 ```
 
 The response contains retrieved records, relevance scores, retrieval roles, source filenames,
 record references and uploaded evidence IDs. Graph-expanded records include their seed and
-shared-entity relationship. The investigation index and graph are built from that case's
+shared-entity relationship. Set `generate_answer` to `true` to additionally invoke the local
+Ollama model and return an `answer` object with the cited answer and citation-validation
+status. It defaults to `false`, so the API does not require Ollama for retrieval-only use.
+The investigation index and graph are built from that case's
 database records only; exact duplicate records are returned once with all source references.
 Hybrid investigations use a locally cached CPU embedding model only. If it is unavailable,
 the existing retrieval pipeline falls back to TF-IDF and reports that mode and warning.
 API graph expansion is a one-hop shared-entity projection; it does not run the file-based
-temporal correlation workbench.
-Investigation results are evidence retrieval, not forensic conclusions.
+temporal correlation workbench. Generated answers are a convenience, not forensic conclusions.
 
 ### End-to-end demonstration
 
@@ -380,7 +406,7 @@ Do not regenerate the baseline merely to make an integrity warning disappear. In
 | `graph_summary.json` | Node and edge counts |
 | `stix_bundle.json` | Simplified STIX indicator bundle |
 | `browser_profile.json` / `.md` | Keyword-based browser categorization |
-| `rag_answer.json` | TF-IDF evidence retrieval result |
+| `rag_answer.json` | Hybrid retrieval result plus optional local generated answer and citation validation |
 | `tracegraph_investigation_report.md` | Consolidated report |
 
 ---
@@ -398,7 +424,7 @@ Case Alpha contains synthetic browser visits to `banksecure-verification.com`, a
 - Case API ingestion accepts CSV, TSV, TXT, LOG, JSON, JSONL, PDF, EML, SQLite, EVTX, PCAP and PCAPNG. TXT/LOG support line-oriented text and Zeek-style tab-separated logs. SQLite files are read-only and ingested as generic table records; browser-specific schema normalization is not included. PDF text is extracted without OCR, and EML attachment metadata is listed without extracting attachments as separate evidence. PCAP parsing supports selected link types and extracts UDP DNS details; this is not full packet or protocol analysis. Disk images and additional source-specific adapters are not supported.
 - Correlation currently uses shared domains and time proximity. Future versions can add URL paths, file hashes, IPs, DNS records, identity resolution and configurable correlation rules.
 - Contradiction detection currently evaluates structured investigator claims. Natural-language claim extraction and semantic contradiction analysis are future work and should include examiner approval.
-- TF-IDF retrieval is lexical, not semantic or generative. A future optional local language model could draft explanations, but it must cite existing evidence IDs and must never invent records.
+- Hybrid retrieval uses TF-IDF, optional local embeddings, RRF and 1-hop graph expansion; retrieval relevance is not proof. Optional Ollama generation uses only the retrieved records, and automatic citation validation rejects IDs not present in those records. Small local models can still produce wrong or incomplete answers, so verify every statement against its cited source records.
 - Timezone conversion and clock-drift estimation are not automatic. The investigator must verify source clock settings.
 - The SHA-256 manifest is an integrity baseline, not a complete chain-of-custody ledger.
 - The STIX export is a simplified indicator-only subset and should not be described as a complete STIX implementation.
