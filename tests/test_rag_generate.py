@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import urllib.error
 
-from scripts.rag_generate import INSUFFICIENT_EVIDENCE, generate_answer
+from scripts.rag_generate import (
+    IDENTITY_REFUSAL,
+    INSUFFICIENT_EVIDENCE,
+    generate_answer,
+)
 
 
 EVIDENCE = [
@@ -35,11 +39,59 @@ def test_made_up_citation_is_invalid():
     result = generate_answer(
         "Which file was downloaded?",
         EVIDENCE,
-        client=fake_client("The file was report.pdf [MADE-UP-ID]."),
+        client=fake_client("The file was report.pdf [MADE-UP-ID-1]."),
     )
 
     assert result["valid"] is False
-    assert result["invalid_cited_ids"] == ["MADE-UP-ID"]
+    assert result["invalid_cited_ids"] == ["MADE-UP-ID-1"]
+
+
+def test_multi_id_bracket_accepts_provided_ids():
+    evidence = [
+        {"evidence_id": "E-BROWSER-001"},
+        {"evidence_id": "E-BROWSER-002"},
+    ]
+    result = generate_answer(
+        "What do the records show?",
+        evidence,
+        client=fake_client("The records are related [E-BROWSER-001, E-BROWSER-002]."),
+    )
+
+    assert result["valid"] is True
+    assert result["cited_ids"] == ["E-BROWSER-001", "E-BROWSER-002"]
+    assert result["invalid_cited_ids"] == []
+
+
+def test_multi_id_bracket_reports_only_made_up_evidence_id():
+    evidence = [
+        {"evidence_id": "E-A-001"},
+        {"evidence_id": "E-B-002"},
+    ]
+    result = generate_answer(
+        "What do the records show?",
+        evidence,
+        client=fake_client("The records are related [E-A-001; E-FAKE-999 E-B-002]."),
+    )
+
+    assert result["valid"] is False
+    assert result["cited_ids"] == ["E-A-001", "E-FAKE-999", "E-B-002"]
+    assert result["invalid_cited_ids"] == ["E-FAKE-999"]
+
+
+def test_identity_question_returns_refusal_without_calling_client():
+    def unexpected_client(_messages: list[dict[str, str]]) -> str:
+        raise AssertionError("The LLM client should not be called.")
+
+    result = generate_answer(
+        "Who was behind this account?",
+        EVIDENCE,
+        client=unexpected_client,
+    )
+
+    assert result["available"] is True
+    assert result["answer"] == IDENTITY_REFUSAL
+    assert result["cited_ids"] == []
+    assert result["valid"] is True
 
 
 def test_answer_without_citations_is_invalid():
