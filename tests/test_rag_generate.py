@@ -145,6 +145,57 @@ def test_ordinary_question_still_reaches_client():
     assert result["valid"] is True
 
 
+def test_unseen_entity_returns_insufficient_without_calling_client():
+    calls = []
+
+    def recording_client(messages: list[dict[str, str]]) -> str:
+        calls.append(messages)
+        return "The file was invoice.pdf [download-record.alpha]."
+
+    result = generate_answer(
+        "What happened at paypal.com?",
+        EVIDENCE,
+        client=recording_client,
+    )
+
+    assert result["answer"] == INSUFFICIENT_EVIDENCE
+    assert calls == []
+
+
+def test_present_entity_reaches_client():
+    calls = []
+
+    def recording_client(messages: list[dict[str, str]]) -> str:
+        calls.append(messages)
+        return "The record mentions example.test [download-record.alpha]."
+
+    result = generate_answer(
+        "What happened at example.test?",
+        EVIDENCE,
+        client=recording_client,
+    )
+
+    assert len(calls) == 1
+    assert result["valid"] is True
+
+
+def test_question_without_entities_reaches_client():
+    calls = []
+
+    def recording_client(messages: list[dict[str, str]]) -> str:
+        calls.append(messages)
+        return "The file was invoice.pdf [download-record.alpha]."
+
+    result = generate_answer(
+        "Which file was downloaded?",
+        EVIDENCE,
+        client=recording_client,
+    )
+
+    assert len(calls) == 1
+    assert result["valid"] is True
+
+
 def test_answer_without_citations_is_invalid():
     result = generate_answer(
         "Which file was downloaded?",
