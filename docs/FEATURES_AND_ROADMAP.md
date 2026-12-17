@@ -29,7 +29,7 @@ Compares investigator-entered structured claims with records in the supported ev
 Converts supported correlation and contradiction outputs into findings with a rule identifier, explanation, supporting evidence IDs, source filenames, row numbers and limitations. Reviewers can follow a finding to the specific data record that triggered it.
 
 ### 9. Evidence retrieval
-Uses TF-IDF lexical similarity to rank evidence records for a question. The ranked records include provenance references. Similarity scores indicate text overlap, not probability or proof. This is not a generative chatbot.
+Hybrid retrieval combines TF-IDF lexical ranking and local CPU embeddings using Reciprocal Rank Fusion (RRF), then can append deterministic 1-hop graph-expanded records. Ranked records retain evidence IDs and provenance; relevance scores are not probabilities or proof. An optional local Ollama LLM receives only the retrieved records and generates a cited answer. Citation validation checks every cited ID against the IDs actually retrieved, and flags uncited or invented-ID answers as invalid.
 
 ### 10. Offline investigation dashboard
 Generates a single self-contained HTML dashboard with overview metrics, timeline, SVG graph, correlations, contradiction review, explainable findings, evidence search and SHA-256 manifest. It can be opened directly in a browser or served from localhost; it has no external CDN or cloud dependency.
@@ -41,7 +41,7 @@ Produces a Markdown report containing processing counts, correlations, contradic
 
 | Enhancement | What it would add | Priority / complexity |
 |---|---|---|
-| Additional evidence adapters | Import `.eml` email, browser SQLite databases, Windows EVTX, DNS logs, PCAP summaries and selected JSON exports | High value; medium-to-high effort |
+| Additional evidence adapters | Extend the case API's existing CSV, JSON, EML, generic SQLite, EVTX and PCAP ingestion with browser-specific database schemas, disk images and additional source-specific normalization | High value; medium-to-high effort |
 | Advanced entity resolution | Recognize the same domain, file or account across alternate formats and partial identifiers | High value; medium effort |
 | Timezone and clock-drift analysis | Convert source times to a chosen reference zone and flag inconsistent device clocks | High value; medium effort |
 | Behavioral anomaly detection | Flag unusual event frequency, rare domains, downloads outside a baseline or unexpected sequences | Demonstration value; medium effort; requires careful false-positive handling |
@@ -55,7 +55,22 @@ Produces a Markdown report containing processing counts, correlations, contradic
 1. Complete and validate the current modules before adding more algorithms.
 2. Add timezone normalization and one or two additional source adapters.
 3. Add an investigator audit ledger and reviewed/accepted/rejected finding states.
-4. Consider anomaly detection or optional semantic AI only after the evidence and provenance layers are dependable.
+4. Consider anomaly detection or more advanced semantic analysis only after the evidence and provenance layers are dependable.
+
+### Local answer generation
+
+Install and start Ollama locally, then download the default model with
+`ollama pull gemma3:4b`. Generate a Case Alpha response with:
+
+```bat
+python -m scripts.rag_generate --case data\case_alpha --out outputs\case_alpha --question "Which file was downloaded from the suspicious domain?"
+```
+
+The `rag_generate` step consumes the existing hybrid retrieval output; it does not change
+retrieval ranking or records. It saves the generated answer and citation-validation
+results alongside that retrieval result in `outputs\case_alpha\rag_answer.json`. Small
+local models can be wrong or incomplete, which is why citations are automatically
+validated and must still be checked against the source records.
 
 ## D. Demonstration dataset note
 

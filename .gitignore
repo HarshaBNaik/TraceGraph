@@ -43,3 +43,10 @@ credentials*
 # Generated pipeline outputs
 outputs/
 
+# Local case metadata database
+data/tracegraph_cases.db
+data/evidence/
+
+
+tracegraph_bundle.txt
+bundle.py
