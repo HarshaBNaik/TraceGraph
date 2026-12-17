@@ -15,6 +15,10 @@ test("splits multi-id citation brackets and marks known ids", () => {
       { kind: "citation", id: "E-B-002", found: true },
     ],
   );
+  assert.equal(
+    parts.filter((part) => part.kind === "text").map((part) => part.text).join(""),
+    "Sources , .",
+  );
 });
 
 test("marks evidence-shaped unknown citation ids as missing", () => {

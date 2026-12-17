@@ -14,18 +14,33 @@ globalThis.document = new FakeDocument();
 globalThis.window = new FakeWindow();
 globalThis.CustomEvent = FakeCustomEvent;
 
-const [{ api }, caseState, casesPage, evidencePage, investigationPage] = await Promise.all([
+const [{ api }, caseState, casesPage, evidencePage, investigationPage, navigation] = await Promise.all([
   import("../js/api.js"),
   import("../js/case-state.js"),
   import("../js/pages/cases.js"),
   import("../js/pages/evidence.js"),
   import("../js/pages/investigation.js"),
+  import("../js/navigation.js"),
 ]);
 
 const { clearActiveCase, getActiveCase, setActiveCase } = caseState;
 const { mountCasesPage, renderCases } = casesPage;
 const { mountEvidencePage, renderEvidence } = evidencePage;
 const { mountInvestigationPage, renderInvestigation } = investigationPage;
+const { renderManageTabs, renderNavigation } = navigation;
+
+test("primary navigation is Ask and Manage with Cases and Files tabs", () => {
+  const primaryNavigation = new FakeElement("primary-navigation");
+  renderNavigation(primaryNavigation);
+  assert.match(primaryNavigation.innerHTML, /href="#ask"[^>]*data-page="ask"/);
+  assert.match(primaryNavigation.innerHTML, /href="#manage"[^>]*data-page="manage"/);
+  assert.doesNotMatch(primaryNavigation.innerHTML, /Dashboard|Settings|Reports/);
+
+  const manageTabs = renderManageTabs("evidence");
+  assert.match(manageTabs, />Cases<\/a>/);
+  assert.match(manageTabs, />Files in this case<\/a>/);
+  assert.match(manageTabs, />Case Alpha report \(advanced\)<\/a>/);
+});
 
 function createCase(caseId, name) {
   return {
@@ -364,7 +379,7 @@ test("Ask submits generated-answer inputs and renders untrusted evidence as text
   assert.match(textContentTree(results), /Row 2/);
   assert.match(textContentTree(results), /<img src=x onerror=alert\(1\)>/);
   assert.doesNotMatch(results.innerHTML, /<img src=x onerror=alert\(1\)>/);
-  assert.match(textContentTree(results), /Sources checked: every cited record exists/);
+  assert.match(textContentTree(results), /Citations found in the evidence/);
 });
 
 test("Investigation discards a response after the active case changes", async (t) => {

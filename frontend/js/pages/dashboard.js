@@ -105,7 +105,7 @@ export function renderDashboardData(data, activeCaseId = null) {
       <div class="empty-state compact-empty" role="status">
         <p class="eyebrow">NO EVIDENCE</p>
         <h3>No uploaded evidence files</h3>
-        <p>Processing status will appear after files are uploaded to a case.</p>
+        <p>Upload files to a case to see their status.</p>
       </div>
     `;
 
@@ -151,7 +151,7 @@ export function renderDashboardData(data, activeCaseId = null) {
       <div class="panel-heading quick-actions-heading">
         <div>
           <h2 id="quick-actions-heading">Quick actions</h2>
-          <p>Continue with case management, evidence review, or investigation.</p>
+          <p>Continue with case management, file review, or asking a question.</p>
         </div>
       </div>
       <div class="quick-actions">
@@ -162,13 +162,13 @@ export function renderDashboardData(data, activeCaseId = null) {
         </a>
         <a class="quick-action" href="#evidence">
           <span class="quick-action-icon" aria-hidden="true">02</span>
-          <strong>Review evidence</strong>
+          <strong>Review files</strong>
           <span>Upload and review evidence for the active case</span>
         </a>
-        <a class="quick-action" href="#investigation">
+        <a class="quick-action" href="#ask">
           <span class="quick-action-icon" aria-hidden="true">03</span>
-          <strong>Run investigation</strong>
-          <span>Retrieve case-scoped evidence with source provenance</span>
+          <strong>Ask a question</strong>
+          <span>Get a cited answer from case files</span>
         </a>
       </div>
     </section>
@@ -211,7 +211,7 @@ export function mountDashboardPage(container) {
         return;
       }
       region.innerHTML = `
-        ${renderErrorState("Could not load dashboard data", error.message)}
+        ${renderErrorState("Could not load dashboard data", `${error.message} Check the connection and try again.`)}
         <button class="button retry-button" type="button" data-action="refresh-dashboard">Try again</button>
       `;
     }

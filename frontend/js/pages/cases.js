@@ -1,5 +1,6 @@
 import { api } from "../api.js";
 import { clearActiveCase, getActiveCase, setActiveCase } from "../case-state.js";
+import { renderManageTabs } from "../navigation.js";
 import { notify } from "../notifications.js";
 import { escapeHtml, renderErrorState, renderLoadingState } from "../ui.js";
 
@@ -20,7 +21,7 @@ function renderCaseList() {
       <div class="empty-state compact-empty" role="status">
         <p class="eyebrow">NO CASES</p>
         <h2>No cases have been created</h2>
-        <p>Create a case to begin organizing evidence.</p>
+        <p>Create a case to begin organizing files.</p>
         <button class="button button-primary" type="button" data-action="open-create">Create case</button>
       </div>
     `;
@@ -60,7 +61,7 @@ function renderCaseDetails(record) {
       <div class="empty-state compact-empty" role="status">
         <p class="eyebrow">CASE DETAILS</p>
         <h2>Select a case to open it</h2>
-        <p>Choose a case from the list to view its metadata and make it active for evidence management.</p>
+        <p>Choose a case from the list to view its details.</p>
       </div>
     `;
   }
@@ -96,7 +97,7 @@ function renderCaseDetails(record) {
       </div>
     </dl>
     <div class="case-detail-actions">
-      <a class="button button-primary" href="#evidence">Open evidence</a>
+      <a class="button button-primary" href="#evidence">Open files</a>
       <button class="button button-danger" type="button" data-action="open-delete">Delete case</button>
     </div>
   `;
@@ -104,10 +105,11 @@ function renderCaseDetails(record) {
 
 export function renderCases() {
   return `
+    ${renderManageTabs("cases")}
     <header class="page-heading">
       <div>
         <p class="eyebrow">CASE MANAGEMENT</p>
-        <h1>Cases</h1>
+        <h1>Manage cases</h1>
         <p>Create, select, and review local investigation cases.</p>
       </div>
       <div class="page-actions">
@@ -171,7 +173,7 @@ export function renderCases() {
           <button class="modal-close" type="button" data-action="close-delete" aria-label="Close dialog">&times;</button>
         </div>
         <div class="destructive-notice">
-          This permanently deletes the case, its evidence metadata, and every preserved evidence file belonging to it.
+          This permanently deletes the case, its file details, and every saved file belonging to it.
         </div>
         <p class="form-feedback" id="delete-case-feedback" aria-live="polite"></p>
         <div class="modal-footer">
@@ -229,7 +231,7 @@ async function refreshCases(selectCaseId = null) {
     }
     count.textContent = "Cases could not be loaded";
     listRegion.innerHTML = `
-      ${renderErrorState("Could not load cases", error.message)}
+      ${renderErrorState("Could not load cases", `${error.message} Check the connection and try again.`)}
       <button class="button retry-button" type="button" data-action="refresh-cases">Try again</button>
     `;
   }
@@ -283,7 +285,7 @@ async function submitCreateCase(event) {
     notify(`Case "${created.name}" created and selected.`);
     await refreshCases(created.case_id);
   } catch (error) {
-    feedback.textContent = error.message;
+    feedback.textContent = `${error.message} Check the case details and try again.`;
     feedback.classList.add("feedback-error");
     notify(error.message, "error");
   } finally {
@@ -315,7 +317,7 @@ async function confirmDeleteCase() {
     notify(`Case "${target.name}" and its stored evidence were deleted.`);
     await refreshCases();
   } catch (error) {
-    feedback.textContent = error.message;
+    feedback.textContent = `${error.message} Check the connection and try again.`;
     feedback.classList.add("feedback-error");
     notify(error.message, "error");
   } finally {
@@ -346,7 +348,7 @@ export function mountCasesPage(container) {
       case "select-case": {
         const record = caseRecords.find((item) => item.case_id === button.dataset.caseId);
         if (!record) {
-          notify("That case is no longer available. Refresh the case list.", "error");
+          notify("That case is no longer available. Refresh the case list and choose a case.", "error");
           return;
         }
         setActiveCase(record);

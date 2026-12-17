@@ -51,7 +51,7 @@ export function renderReportAvailability(result) {
       <section class="empty-state" role="status" aria-labelledby="report-missing-heading">
         <p class="eyebrow">REPORT NOT FOUND</p>
         <h2 id="report-missing-heading">The generated dashboard is unavailable</h2>
-        <p>The report server responded, but no dashboard.html file was found for the configured report.</p>
+        <p>No Case Alpha report was found; generate the report and check again.</p>
       </section>
     `;
   }
@@ -69,7 +69,7 @@ export function renderReportAvailability(result) {
 
   return renderErrorState(
     "Could not check the generated report",
-    `The report server returned HTTP ${result.status}.`,
+    `The report server returned HTTP ${result.status}; check that the local report server is working, then try again.`,
   );
 }
 
@@ -107,7 +107,10 @@ export function mountReportsPage(container) {
       if (!state.mounted || requestId !== state.requestSequence || !container.isConnected) {
         return;
       }
-      region.innerHTML = renderErrorState("Could not check the generated report", error.message);
+      region.innerHTML = renderErrorState(
+        "Could not check the generated report",
+        `${error.message} Check the report server and try again.`,
+      );
     }
   }
 

@@ -47,7 +47,6 @@ export function splitCitations(answer, evidenceIds = []) {
       continue;
     }
 
-    pushText(parts, "[");
     for (const token of tokens) {
       if (!token) {
         continue;
@@ -69,7 +68,6 @@ export function splitCitations(answer, evidenceIds = []) {
         pushText(parts, token);
       }
     }
-    pushText(parts, "]");
     lastIndex = bracketPattern.lastIndex;
   }
 

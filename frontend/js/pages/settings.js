@@ -16,7 +16,7 @@ export function renderSettings() {
       </div>
       <p class="eyebrow">NOT CONFIGURED</p>
       <h2 id="settings-empty-title">Settings are not available yet</h2>
-      <p>This Phase 5.1 foundation does not save preferences or change application behavior.</p>
+      <p>Return to Ask to review a case answer and its sources.</p>
       <span class="state-chip">No settings stored</span>
     </section>
   `;

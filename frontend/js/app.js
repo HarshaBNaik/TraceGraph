@@ -8,15 +8,21 @@ import { renderSettings } from "./pages/settings.js";
 import { initializeActiveCaseIndicator } from "./case-state.js";
 
 const pages = {
-  dashboard: { title: "Dashboard", render: renderDashboard, mount: mountDashboardPage },
-  cases: { title: "Cases", render: renderCases, mount: mountCasesPage },
-  evidence: { title: "Evidence", render: renderEvidence, mount: mountEvidencePage },
-  investigation: {
-    title: "Investigation",
+  ask: {
+    title: "Ask",
     render: renderInvestigation,
     mount: mountInvestigationPage,
   },
-  reports: { title: "Reports", render: renderReports, mount: mountReportsPage },
+  manage: { title: "Manage", render: renderCases, mount: mountCasesPage },
+  dashboard: { title: "Dashboard", render: renderDashboard, mount: mountDashboardPage },
+  cases: { title: "Manage", render: renderCases, mount: mountCasesPage },
+  evidence: { title: "Manage", render: renderEvidence, mount: mountEvidencePage },
+  investigation: {
+    title: "Ask",
+    render: renderInvestigation,
+    mount: mountInvestigationPage,
+  },
+  reports: { title: "Case Alpha report (advanced)", render: renderReports, mount: mountReportsPage },
   settings: { title: "Settings", render: renderSettings },
 };
 
@@ -33,14 +39,20 @@ function renderCurrentPage() {
   pageCleanup?.();
   pageCleanup = null;
 
-  const requestedPage = window.location.hash.slice(1).toLowerCase() || "dashboard";
-  const pageId = Object.hasOwn(pages, requestedPage) ? requestedPage : "dashboard";
+  const requestedPage = window.location.hash.slice(1).toLowerCase() || "ask";
+  const pageId = Object.hasOwn(pages, requestedPage) ? requestedPage : "ask";
   const page = pages[pageId];
 
   pageTitle.textContent = page.title;
   document.title = `${page.title} | TraceGraph`;
   pageContent.innerHTML = page.render();
-  setActiveNavigation(pageId);
+  setActiveNavigation(
+    ["cases", "evidence", "manage"].includes(pageId)
+      ? "manage"
+      : ["ask", "investigation"].includes(pageId)
+        ? "ask"
+        : "",
+  );
 
   if (page.mount) {
     pageCleanup = page.mount(pageContent);

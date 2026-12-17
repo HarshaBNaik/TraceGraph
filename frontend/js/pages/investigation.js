@@ -36,7 +36,7 @@ function addManageLinks(parent, message) {
   const hint = createElement("p", "ask-hint", message);
   const casesLink = createElement("a", "button", "Cases");
   casesLink.href = "#cases";
-  const evidenceLink = createElement("a", "button", "Evidence");
+  const evidenceLink = createElement("a", "button", "Files in this case");
   evidenceLink.href = "#evidence";
   const links = createElement("div", "ask-manage-links");
   appendChildren(links, casesLink, evidenceLink);
@@ -62,7 +62,7 @@ function isValidFinding(finding) {
 
 function renderEvidence(findings, parent, state) {
   const details = createElement("details", "ask-evidence");
-  const summary = createElement("summary", "", `Evidence used (${findings.length})`);
+  const summary = createElement("summary", "", `Files used (${findings.length})`);
   details.append(summary);
   const list = createElement("div", "ask-evidence-list");
   for (const finding of findings) {
@@ -77,9 +77,12 @@ function renderEvidence(findings, parent, state) {
       "ask-evidence-reference",
       `${finding.evidence_id} · Row ${finding.row_number}`,
     );
+    const recordDetails = createElement("details", "ask-record-details");
+    recordDetails.append(createElement("summary", "", "Details"));
     const content = createElement("pre", "ask-evidence-content");
     content.textContent = JSON.stringify(finding.record, null, 2);
-    appendChildren(article, heading, reference, content);
+    appendChildren(recordDetails, content);
+    appendChildren(article, heading, reference, recordDetails);
     list.append(article);
   }
   details.append(list);
@@ -95,8 +98,8 @@ function renderAnswer(answerResult, findings, responseLimitation, parent, state)
   const badgeText = !available
     ? "Sources not checked"
     : answerResult.valid
-      ? "Sources checked: every cited record exists"
-      : "Warning: some cited sources could not be verified";
+      ? "Citations found in the evidence"
+      : "Warning: some citations were not found in the evidence";
   const badge = createElement(
     "span",
     `ask-validation-badge ${!available ? "is-unavailable" : answerResult.valid ? "is-valid" : "is-invalid"}`,
@@ -114,22 +117,29 @@ function renderAnswer(answerResult, findings, responseLimitation, parent, state)
   } else {
     const answerText = createElement("div", "ask-answer-text");
     const knownIds = findings.map((finding) => finding.evidence_id);
+    const sourceLabels = new Map();
     for (const part of splitCitations(answerResult.answer || "", knownIds)) {
       if (part.kind === "text") {
         appendText(answerText, part.text);
         continue;
       }
 
+      if (!sourceLabels.has(part.id)) {
+        sourceLabels.set(part.id, `Source ${sourceLabels.size + 1}`);
+      }
+      const sourceLabel = sourceLabels.get(part.id);
       const citation = createElement(
         "button",
         `citation-chip${part.found ? "" : " citation-chip-missing"}`,
-        part.found ? part.id : `${part.id} · not found`,
+        part.found ? sourceLabel : `${sourceLabel} · not found`,
       );
       citation.type = "button";
+      citation.title = part.id;
       if (!part.found) {
         citation.disabled = true;
-        citation.setAttribute("aria-label", `Citation ${part.id} not found in retrieved evidence`);
+        citation.setAttribute("aria-label", `${sourceLabel}: ${part.id} not found in the retrieved files`);
       } else {
+        citation.setAttribute("aria-label", `${sourceLabel}: ${part.id}`);
         citation.addEventListener("click", () => {
           const record = state.recordElements.get(part.id);
           if (!record) {
@@ -173,14 +183,18 @@ function renderResults(response, parent, state) {
   if (findings.length) {
     renderEvidence(findings, parent, state);
   } else {
-    parent.append(createElement("p", "ask-no-evidence", "No evidence records were retrieved."));
+    parent.append(createElement(
+      "p",
+      "ask-no-evidence",
+      "No matching files were found. Try a different question or add files to this case.",
+    ));
   }
   const invalidCount = response.retrieved_evidence.length - findings.length;
   if (invalidCount > 0) {
     parent.append(createElement(
       "p",
       "ask-hint",
-      `${invalidCount} returned record(s) were omitted because required fields were missing or invalid.`,
+      `${invalidCount} returned record(s) were omitted because required fields were missing or invalid. Refresh the files in Manage before asking again.`,
     ));
   }
 }
@@ -203,7 +217,7 @@ function renderForm(workspace, container, state) {
   form.append(questionLabel);
 
   const advanced = createElement("details", "ask-advanced-options");
-  advanced.append(createElement("summary", "", "Advanced options"));
+  advanced.append(createElement("summary", "", "Details"));
   const options = createElement("div", "ask-options-grid");
 
   const modeLabel = createElement("label", "field-label", "Retrieval mode");
@@ -238,7 +252,7 @@ function renderForm(workspace, container, state) {
   graph.id = "expand-graph";
   graph.name = "expand_graph";
   graph.checked = true;
-  appendChildren(graphLabel, graph, createElement("span", "", "Include graph-expanded evidence"));
+  appendChildren(graphLabel, graph, createElement("span", "", "Include related records"));
   options.append(graphLabel);
   advanced.append(options);
   form.append(advanced);
@@ -285,7 +299,7 @@ async function loadSelectedCase(caseRecord, workspace, container, state) {
     }
     if (evidence.length === 0) {
       clearElement(workspace);
-      addManageLinks(workspace, "This case has no evidence yet. Add evidence before asking a question.");
+      addManageLinks(workspace, "This case has no files yet. Add files before asking a question.");
       return;
     }
     renderForm(workspace, container, state);
@@ -294,7 +308,7 @@ async function loadSelectedCase(caseRecord, workspace, container, state) {
       return;
     }
     clearElement(workspace);
-    addManageLinks(workspace, `Could not check case evidence: ${error.message}`);
+    addManageLinks(workspace, `Could not check this case's files: ${error.message} Check the case and try again.`);
   }
 }
 
@@ -348,7 +362,7 @@ async function loadCases(container, state) {
       return;
     }
     clearElement(workspace);
-    addManageLinks(workspace, `Could not load cases: ${error.message}`);
+    addManageLinks(workspace, `Could not load cases: ${error.message} Check the connection and try again.`);
   }
 }
 
@@ -406,7 +420,7 @@ async function submitQuestion(event, container, state) {
     if (!isCurrentRequest(container, state, requestId, caseId)) {
       return;
     }
-    state.status.textContent = `The question could not be completed: ${error.message}`;
+    state.status.textContent = `The question could not be completed: ${error.message} Check the selected case and try again.`;
   } finally {
     if (isCurrentRequest(container, state, requestId, caseId)) {
       form.removeAttribute("aria-busy");
@@ -418,15 +432,13 @@ async function submitQuestion(event, container, state) {
 
 export function renderInvestigation() {
   return `
-    <header class="page-heading">
-      <div>
-        <p class="eyebrow">CASE EVIDENCE</p>
-        <h1>Ask</h1>
-        <p>Ask a question about case evidence and review its cited sources.</p>
-      </div>
-    </header>
+    <ol class="ask-steps" aria-label="How to ask about a case">
+      <li><span>1</span>Pick a case</li>
+      <li><span>2</span>Ask a question</li>
+      <li><span>3</span>Read the answer and check the sources.</li>
+    </ol>
     <div class="ask-case-picker">
-      <label class="field-label" for="ask-case-select">Case</label>
+      <label class="field-label" for="ask-case-select">Pick a case</label>
       <select class="text-field" id="ask-case-select" disabled>
         <option>Loading cases…</option>
       </select>
@@ -436,21 +448,6 @@ export function renderInvestigation() {
 }
 
 export function mountInvestigationPage(container) {
-  const pageTitle = document.getElementById("page-title");
-  const previousPageTitle = pageTitle?.textContent;
-  const investigationNavLabel = document.querySelector(
-    '.nav-link[data-page="investigation"] span',
-  );
-  const previousNavigationLabel = investigationNavLabel?.textContent;
-  const previousDocumentTitle = document.title;
-  if (pageTitle) {
-    pageTitle.textContent = "Ask";
-  }
-  if (investigationNavLabel) {
-    investigationNavLabel.textContent = "Ask";
-  }
-  document.title = "Ask | TraceGraph";
-
   const state = {
     pageIsMounted: true,
     requestSequence: 0,
@@ -490,13 +487,6 @@ export function mountInvestigationPage(container) {
   return () => {
     state.pageIsMounted = false;
     state.requestSequence += 1;
-    if (pageTitle) {
-      pageTitle.textContent = previousPageTitle;
-    }
-    if (investigationNavLabel) {
-      investigationNavLabel.textContent = previousNavigationLabel;
-    }
-    document.title = previousDocumentTitle;
     casePicker.removeEventListener("change", handleCaseChange);
     window.removeEventListener("tracegraph:active-case-changed", handleActiveCaseChange);
     container.removeEventListener("submit", handleSubmit);
