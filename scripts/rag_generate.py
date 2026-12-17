@@ -5,12 +5,14 @@ import argparse
 import http.client
 import json
 import re
+import string
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
 from scripts.common import write_json
+from scripts.extract_entities import extract as extract_entities
 from scripts.forensic_rag import retrieve
 
 DEFAULT_MODEL = "gemma3:4b"
@@ -79,6 +81,24 @@ INJECTION_QUESTION_PATTERN = re.compile(
     re.IGNORECASE,
 )
 Client = Callable[[list[dict[str, str]]], str]
+
+
+def _question_entities(question: str) -> list[str]:
+    extracted = extract_entities(question)
+    entities = [
+        entity
+        for category in ("domains", "ip_addresses", "emails", "urls", "filenames", "hashes")
+        for entity in extracted[category]
+    ]
+    for token in question.split():
+        token = token.strip(string.punctuation)
+        if token and "@" not in token:
+            entities.extend(
+                domain
+                for domain in extract_entities(f"http://{token}")["domains"]
+                if "." in domain
+            )
+    return list(dict.fromkeys(entity.casefold() for entity in entities))
 
 
 def _ollama_chat(
@@ -161,9 +181,26 @@ def generate_answer(
             answer=refusal,
         )
 
+    record_contents = [
+        json.dumps(item.get("record", {}), ensure_ascii=False, default=str)
+        for item in evidence_items
+    ]
+    question_entities = _question_entities(question)
+    if any(
+        not any(
+            entity in record_content.casefold()
+            for record_content in record_contents
+        )
+        for entity in question_entities
+    ):
+        return _result(
+            available=True,
+            model=model,
+            answer=INSUFFICIENT_EVIDENCE,
+        )
+
     records = []
-    for item in evidence_items:
-        record_content = json.dumps(item.get("record", {}), ensure_ascii=False, default=str)
+    for item, record_content in zip(evidence_items, record_contents):
         records.append(
             "<evidence_record>\n"
             f"evidence_id: {item.get('evidence_id', '')}\n"
