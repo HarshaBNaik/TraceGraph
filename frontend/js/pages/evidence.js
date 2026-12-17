@@ -1,5 +1,6 @@
 import { api, ApiError } from "../api.js";
 import { clearActiveCase, getActiveCase, setActiveCase } from "../case-state.js";
+import { renderManageTabs } from "../navigation.js";
 import { notify } from "../notifications.js";
 import { escapeHtml, renderErrorState, renderLoadingState } from "../ui.js";
 
@@ -36,13 +37,13 @@ function displayFormat(record) {
   return extension && extension !== `.${parserFormat}` ? `${parserFormat} (${extension})` : parserFormat;
 }
 
-function renderNoCaseState(message = "Select a case to view its evidence.") {
+function renderNoCaseState(message = "Choose a case in Manage to view or add files.") {
   return `
     <section class="empty-state" aria-labelledby="evidence-no-case-title">
       <p class="eyebrow">CASE REQUIRED</p>
-      <h2 id="evidence-no-case-title">No active case selected</h2>
+      <h2 id="evidence-no-case-title">No case selected</h2>
       <p>${escapeHtml(message)}</p>
-      <a class="button button-primary" href="#cases">Open case management</a>
+      <a class="button button-primary" href="#manage">Go to Manage</a>
     </section>
   `;
 }
@@ -51,9 +52,9 @@ function renderEvidenceRows(records) {
   if (records.length === 0) {
     return `
       <div class="empty-state compact-empty" role="status">
-        <p class="eyebrow">NO EVIDENCE FILES</p>
-        <h2>This case has no uploaded evidence</h2>
-        <p>Choose one or more files above to add evidence to this case.</p>
+        <p class="eyebrow">NO FILES</p>
+        <h2>This case has no files</h2>
+        <p>Choose files above and upload them to this case.</p>
       </div>
     `;
   }
@@ -63,12 +64,11 @@ function renderEvidenceRows(records) {
       <table class="evidence-table">
         <thead>
           <tr>
-            <th scope="col">Evidence file</th>
+            <th scope="col">File</th>
             <th scope="col">Format</th>
             <th scope="col">Size</th>
-            <th scope="col">SHA-256</th>
             <th scope="col">Uploaded</th>
-            <th scope="col">Processing</th>
+            <th scope="col">Status</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -87,7 +87,6 @@ function renderEvidenceRows(records) {
                 </td>
                 <td>${escapeHtml(displayFormat(record))}</td>
                 <td>${escapeHtml(formatFileSize(record.file_size))}</td>
-                <td><code class="hash-value">${escapeHtml(record.sha256_hash)}</code></td>
                 <td><time datetime="${escapeHtml(record.uploaded_at)}">${escapeHtml(displayDate(record.uploaded_at))}</time></td>
                 <td>
                   <span class="processing-status ${statusClass}">${escapeHtml(record.processing_status)}</span>
@@ -116,13 +115,13 @@ function renderEvidenceWorkspace(caseRecord, records) {
         <strong>${escapeHtml(caseRecord.name)}</strong>
         <code>${escapeHtml(caseRecord.case_id)}</code>
       </div>
-      <a class="button" href="#cases">Switch case</a>
+      <a class="button" href="#manage">Switch case</a>
     </div>
 
     <section class="panel upload-panel" aria-labelledby="upload-evidence-heading">
       <div class="panel-heading">
         <div>
-          <h2 id="upload-evidence-heading">Upload evidence</h2>
+          <h2 id="upload-evidence-heading">Add files</h2>
           <p>Up to ${maximumFilesPerUpload} files per request. The server enforces the configured size limit.</p>
           <p>CSV, TSV, TXT, LOG, JSON, JSONL, PDF, EML, SQLite, EVTX, PCAP, and PCAPNG.</p>
         </div>
@@ -130,7 +129,7 @@ function renderEvidenceWorkspace(caseRecord, records) {
       <form id="evidence-upload-form" data-case-id="${escapeHtml(caseRecord.case_id)}">
         <div class="upload-controls">
           <label class="field-label upload-file-field" for="evidence-files">
-            Select evidence files
+            Choose files
             <input
               id="evidence-files"
               name="files"
@@ -149,7 +148,7 @@ function renderEvidenceWorkspace(caseRecord, records) {
     <section class="panel" aria-labelledby="evidence-list-heading">
       <div class="panel-heading">
         <div>
-          <h2 id="evidence-list-heading">Evidence files</h2>
+          <h2 id="evidence-list-heading">Files in this case</h2>
           <p>${records.length} ${records.length === 1 ? "file" : "files"} belonging to this case</p>
         </div>
         <button class="button" type="button" data-action="refresh-evidence">Refresh</button>
@@ -174,33 +173,37 @@ function renderMetadata(metadata) {
   ];
 
   return `
-    <dl class="evidence-metadata-grid">
-      ${fields.map(([label, value]) => `
-        <div${label === "Parsing error" || label === "SHA-256" || label === "Stored path" ? ' class="metadata-wide"' : ""}>
-          <dt>${escapeHtml(label)}</dt>
-          <dd>${escapeHtml(value)}</dd>
-        </div>
-      `).join("")}
-    </dl>
+    <details class="file-metadata-details">
+      <summary>Details</summary>
+      <dl class="evidence-metadata-grid">
+        ${fields.map(([label, value]) => `
+          <div${label === "Parsing error" || label === "SHA-256" || label === "Stored path" ? ' class="metadata-wide"' : ""}>
+            <dt>${escapeHtml(label)}</dt>
+            <dd>${escapeHtml(value)}</dd>
+          </div>
+        `).join("")}
+      </dl>
+    </details>
   `;
 }
 
 function renderEvidencePage() {
   return `
+    ${renderManageTabs("evidence")}
     <header class="page-heading">
       <div>
-        <p class="eyebrow">EVIDENCE MANAGEMENT</p>
-        <h1>Evidence</h1>
-        <p>Upload and review original evidence files within the active case.</p>
+        <p class="eyebrow">FILES</p>
+        <h1>Files in this case</h1>
+        <p>Upload and review files for the selected case.</p>
       </div>
     </header>
-    <div id="evidence-workspace">${renderLoadingState("Loading evidence for the active case.")}</div>
+    <div id="evidence-workspace">${renderLoadingState("Loading files for the selected case.")}</div>
     <dialog class="modal-dialog metadata-dialog" id="evidence-metadata-dialog" aria-labelledby="evidence-metadata-title">
       <div class="modal-content">
         <div class="modal-heading">
           <div>
-            <h2 id="evidence-metadata-title">Evidence metadata</h2>
-            <p>Metadata returned by the local evidence API.</p>
+            <h2 id="evidence-metadata-title">File details</h2>
+            <p>More information about this file.</p>
           </div>
           <button class="modal-close" type="button" data-action="close-metadata" aria-label="Close dialog">&times;</button>
         </div>
@@ -220,7 +223,7 @@ async function loadEvidence(container, state) {
     return;
   }
 
-  workspace.innerHTML = renderLoadingState(`Loading evidence for ${selectedCase.name}.`);
+  workspace.innerHTML = renderLoadingState(`Loading files for ${selectedCase.name}.`);
   try {
     const caseRecord = await api.getCase(selectedCase.case_id);
     if (!isCurrentRequest(container, state, requestId, selectedCase.case_id)) {
@@ -248,11 +251,11 @@ async function loadEvidence(container, state) {
     }
     if (error instanceof ApiError && error.status === 404) {
       clearActiveCase({ notify: false });
-      workspace.innerHTML = renderNoCaseState("The selected case no longer exists. Choose another case before viewing evidence.");
+      workspace.innerHTML = renderNoCaseState("This case is no longer available. Go to Manage and choose another case.");
       return;
     }
     workspace.innerHTML = `
-      ${renderErrorState("Could not load evidence", error.message)}
+      ${renderErrorState("Could not load files", `${error.message} Check the selected case and try again.`)}
       <button class="button retry-button" type="button" data-action="refresh-evidence">Try again</button>
     `;
   }
@@ -282,11 +285,11 @@ async function submitEvidenceUpload(event, container, state) {
   const files = Array.from(input.files || []);
 
   if (!activeCase || activeCase.case_id !== caseId) {
-    setUploadFeedback("The active case changed. Refresh the evidence view before uploading.", true);
+    setUploadFeedback("The selected case changed. Refresh the file list before uploading.", true);
     return;
   }
   if (files.length === 0) {
-    setUploadFeedback("Choose at least one evidence file.", true);
+    setUploadFeedback("Choose at least one file to upload.", true);
     return;
   }
   if (files.length > maximumFilesPerUpload) {
@@ -301,7 +304,7 @@ async function submitEvidenceUpload(event, container, state) {
   });
   if (unsupported) {
     setUploadFeedback(
-      `${unsupported.name} is not a supported format. Supported formats: ${[...supportedExtensions].join(", ")}.`,
+      `${unsupported.name} is not a supported file type. Choose one of the listed formats and try again: ${[...supportedExtensions].join(", ")}.`,
       true,
     );
     return;
@@ -314,7 +317,7 @@ async function submitEvidenceUpload(event, container, state) {
   try {
     const uploaded = await api.uploadEvidence(caseId, files);
     if (!Array.isArray(uploaded) || uploaded.some((record) => record.case_id !== caseId)) {
-      throw new Error("The API response did not match the selected case. Verify the evidence list before continuing.");
+      throw new Error("The uploaded files did not match the selected case. Refresh the file list before continuing.");
     }
 
     const partialCount = uploaded.filter((record) => record.processing_status === "partial").length;
@@ -328,8 +331,8 @@ async function submitEvidenceUpload(event, container, state) {
       await loadEvidence(container, state);
     }
   } catch (error) {
-    setUploadFeedback(error.message, true);
-    notify(error.message, "error");
+    setUploadFeedback(`${error.message} Check the file and try again.`, true);
+    notify(`${error.message} Check the file and try again.`, "error");
   } finally {
     if (submitButton.isConnected) {
       submitButton.disabled = false;
@@ -341,7 +344,7 @@ async function submitEvidenceUpload(event, container, state) {
 async function showEvidenceMetadata(evidenceId) {
   const selectedCase = getActiveCase();
   if (!selectedCase) {
-    notify("Select a case before viewing evidence metadata.", "error");
+    notify("Choose a case before viewing file details.", "error");
     return;
   }
 
@@ -351,27 +354,27 @@ async function showEvidenceMetadata(evidenceId) {
       return;
     }
     if (metadata.case_id !== selectedCase.case_id) {
-      throw new Error("This evidence does not belong to the active case. Its metadata was not displayed.");
+      throw new Error("This file is not part of the selected case, so its details were not shown.");
     }
 
     document.getElementById("evidence-metadata-title").textContent = metadata.original_filename;
     document.getElementById("evidence-metadata-content").innerHTML = renderMetadata(metadata);
     document.getElementById("evidence-metadata-dialog").showModal();
   } catch (error) {
-    notify(error.message, "error");
+    notify(`${error.message} Check the selected file and try again.`, "error");
   }
 }
 
 async function downloadEvidence(evidenceId, state) {
   const selectedCase = getActiveCase();
   if (!selectedCase) {
-    notify("Select a case before downloading evidence.", "error");
+    notify("Choose a case before downloading a file.", "error");
     return;
   }
 
   const record = state.records.find((item) => item.evidence_id === evidenceId);
   if (!record || record.case_id !== selectedCase.case_id || state.caseRecord?.case_id !== selectedCase.case_id) {
-    notify("This evidence is not part of the active case. Refresh the evidence list before downloading.", "error");
+    notify("This file is not in the selected case. Refresh the file list before downloading.", "error");
     return;
   }
 
@@ -390,7 +393,7 @@ async function downloadEvidence(evidenceId, state) {
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     notify(`Download started for "${record.original_filename}".`);
   } catch (error) {
-    notify(error.message, "error");
+    notify(`${error.message} Check the selected file and try again.`, "error");
   }
 }
 

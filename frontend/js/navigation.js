@@ -1,33 +1,13 @@
 const navigationItems = [
   {
-    id: "dashboard",
-    label: "Dashboard",
+    id: "ask",
+    label: "Ask",
     icon: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   },
   {
-    id: "cases",
-    label: "Cases",
+    id: "manage",
+    label: "Manage",
     icon: '<path d="M3 8.5h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 8.5V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2.5"/><path d="M3 13h18"/>',
-  },
-  {
-    id: "evidence",
-    label: "Evidence",
-    icon: '<path d="M13.5 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9.5z"/><path d="M13 3v7h7M8 14h8M8 17.5h8"/>',
-  },
-  {
-    id: "investigation",
-    label: "Investigation",
-    icon: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M8 10.5h5M10.5 8v5"/>',
-  },
-  {
-    id: "reports",
-    label: "Reports",
-    icon: '<path d="M5 3h10l4 4v14H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5M7 12h8M7 16h8"/>',
-  },
-  {
-    id: "settings",
-    label: "Settings",
-    icon: '<path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/><path d="m19.4 15 .1.1 1.2.9-1.2 2.1-1.5-.6a7.8 7.8 0 0 1-1.4.8l-.3 1.6h-2.5l-.3-1.6a7.8 7.8 0 0 1-1.4-.8l-1.5.6-1.2-2.1 1.2-.9a7 7 0 0 1 0-1.6l-1.2-.9 1.2-2.1 1.5.6a7.8 7.8 0 0 1 1.4-.8l.3-1.6h2.5l.3 1.6a7.8 7.8 0 0 1 1.4.8l1.5-.6 1.2 2.1-1.2.9a7 7 0 0 1 0 1.6z" transform="translate(-2 -1) scale(.95)"/>',
   },
 ];
 
@@ -43,6 +23,16 @@ export function renderNavigation(container) {
         </li>
       `).join("")}
     </ul>
+  `;
+}
+
+export function renderManageTabs(activeTab) {
+  return `
+    <nav class="manage-tabs" aria-label="Manage">
+      <a href="#cases"${activeTab === "cases" ? ' aria-current="page"' : ""}>Cases</a>
+      <a href="#evidence"${activeTab === "evidence" ? ' aria-current="page"' : ""}>Files in this case</a>
+      <a class="manage-report-link" href="#reports">Case Alpha report (advanced)</a>
+    </nav>
   `;
 }
 

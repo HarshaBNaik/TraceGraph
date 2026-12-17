@@ -14,18 +14,33 @@ globalThis.document = new FakeDocument();
 globalThis.window = new FakeWindow();
 globalThis.CustomEvent = FakeCustomEvent;
 
-const [{ api }, caseState, casesPage, evidencePage, investigationPage] = await Promise.all([
+const [{ api }, caseState, casesPage, evidencePage, investigationPage, navigation] = await Promise.all([
   import("../js/api.js"),
   import("../js/case-state.js"),
   import("../js/pages/cases.js"),
   import("../js/pages/evidence.js"),
   import("../js/pages/investigation.js"),
+  import("../js/navigation.js"),
 ]);
 
 const { clearActiveCase, getActiveCase, setActiveCase } = caseState;
 const { mountCasesPage, renderCases } = casesPage;
 const { mountEvidencePage, renderEvidence } = evidencePage;
 const { mountInvestigationPage, renderInvestigation } = investigationPage;
+const { renderManageTabs, renderNavigation } = navigation;
+
+test("primary navigation is Ask and Manage with Cases and Files tabs", () => {
+  const primaryNavigation = new FakeElement("primary-navigation");
+  renderNavigation(primaryNavigation);
+  assert.match(primaryNavigation.innerHTML, /href="#ask"[^>]*data-page="ask"/);
+  assert.match(primaryNavigation.innerHTML, /href="#manage"[^>]*data-page="manage"/);
+  assert.doesNotMatch(primaryNavigation.innerHTML, /Dashboard|Settings|Reports/);
+
+  const manageTabs = renderManageTabs("evidence");
+  assert.match(manageTabs, />Cases<\/a>/);
+  assert.match(manageTabs, />Files in this case<\/a>/);
+  assert.match(manageTabs, />Case Alpha report \(advanced\)<\/a>/);
+});
 
 function createCase(caseId, name) {
   return {
@@ -269,6 +284,16 @@ function createInvestigationResponse(caseId, evidenceId, record) {
     warnings: [],
     validation: { valid: true },
     limitation: "Scores are not probabilities.",
+    answer: {
+      answer: `The record was found [${evidenceId}].`,
+      valid: true,
+      cited_ids: [evidenceId],
+      invalid_cited_ids: [],
+      available: true,
+      warning: null,
+      limitation: "Verify the cited record.",
+      model: "fake-model",
+    },
   };
 }
 
@@ -278,7 +303,7 @@ function createInvestigationForm(caseId) {
   const topK = new FakeElement("investigation-top-k");
   topK.value = "5";
   const retrievalMode = new FakeElement("retrieval-mode");
-  retrievalMode.value = "tfidf";
+  retrievalMode.value = "hybrid";
   const expandGraph = new FakeElement("expand-graph");
   expandGraph.checked = true;
   const submitButton = new FakeElement("investigation-submit");
@@ -295,47 +320,66 @@ function createInvestigationForm(caseId) {
   return { form, question, topK, retrievalMode, expandGraph, submitButton };
 }
 
-test("Investigation submits case-scoped inputs, renders provenance, and escapes evidence text", async (t) => {
+function textContentTree(element) {
+  return [
+    element.textContent,
+    ...(element.children || []).map(textContentTree),
+  ].join("");
+}
+
+test("Ask submits generated-answer inputs and renders untrusted evidence as text", async (t) => {
   clearActiveCase({ notify: false });
   installCaseStateDocument();
   const activeCase = createCase("case-investigation", "Investigation Case");
   setActiveCase(activeCase);
   const workspace = new FakeElement("investigation-workspace");
+  workspace.children = [];
   const results = new FakeElement("investigation-results");
+  const casePicker = new FakeElement("ask-case-select");
   const container = new FakeContainer(new Map([
     ["#investigation-workspace", workspace],
     ["#investigation-results", results],
+    ["#ask-case-select", casePicker],
   ]));
   const record = { details: "<img src=x onerror=alert(1)>" };
   let request;
   const originalInvestigate = api.investigateCase;
+  const originalListCases = api.listCases;
+  const originalListEvidence = api.listEvidence;
+  api.listCases = async () => [activeCase];
+  api.listEvidence = async () => [{ evidence_id: "uploaded-evidence" }];
   api.investigateCase = async (caseId, payload) => {
     request = { caseId, payload };
-    return createInvestigationResponse(caseId, "finding-1", record);
+    return createInvestigationResponse(caseId, "E-FIND-001", record);
   };
 
   const cleanup = mountInvestigationPage(container);
   t.after(() => {
     cleanup();
     api.investigateCase = originalInvestigate;
+    api.listCases = originalListCases;
+    api.listEvidence = originalListEvidence;
   });
+  await waitFor(() => workspace.children.some((element) => element.id === "investigation-form"));
   const { form } = createInvestigationForm(activeCase.case_id);
   await container.emit("submit", form);
-  await waitFor(() => results.innerHTML.includes("Directly retrieved evidence"));
+  await waitFor(() => textContentTree(results).includes("The record was found"));
 
   assert.deepEqual(request, {
     caseId: activeCase.case_id,
     payload: {
       question: "Find the record",
-      retrieval_mode: "tfidf",
+      retrieval_mode: "hybrid",
       top_k: 5,
       expand_graph: true,
+      generate_answer: true,
     },
   });
-  assert.match(results.innerHTML, /evidence\.csv/);
-  assert.match(results.innerHTML, /line:2/);
-  assert.match(results.innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(textContentTree(results), /evidence\.csv/);
+  assert.match(textContentTree(results), /Row 2/);
+  assert.match(textContentTree(results), /<img src=x onerror=alert\(1\)>/);
   assert.doesNotMatch(results.innerHTML, /<img src=x onerror=alert\(1\)>/);
+  assert.match(textContentTree(results), /Citations found in the evidence/);
 });
 
 test("Investigation discards a response after the active case changes", async (t) => {
@@ -345,15 +389,22 @@ test("Investigation discards a response after the active case changes", async (t
   const nextCase = createCase("case-next", "Next Case");
   setActiveCase(firstCase);
   const workspace = new FakeElement("investigation-workspace");
+  workspace.children = [];
   const results = new FakeElement("investigation-results");
+  const casePicker = new FakeElement("ask-case-select");
   const container = new FakeContainer(new Map([
     ["#investigation-workspace", workspace],
     ["#investigation-results", results],
+    ["#ask-case-select", casePicker],
   ]));
 
   let resolveInvestigation;
   let requestedCaseId;
   const originalInvestigate = api.investigateCase;
+  const originalListCases = api.listCases;
+  const originalListEvidence = api.listEvidence;
+  api.listCases = async () => [firstCase, nextCase];
+  api.listEvidence = async () => [{ evidence_id: "uploaded-evidence" }];
   api.investigateCase = (caseId) => {
     requestedCaseId = caseId;
     return new Promise((resolve) => {
@@ -364,8 +415,11 @@ test("Investigation discards a response after the active case changes", async (t
   t.after(() => {
     cleanup();
     api.investigateCase = originalInvestigate;
+    api.listCases = originalListCases;
+    api.listEvidence = originalListEvidence;
   });
 
+  await waitFor(() => workspace.children.some((element) => element.id === "investigation-form"));
   const { form } = createInvestigationForm(firstCase.case_id);
   await container.emit("submit", form);
   await waitFor(() => typeof resolveInvestigation === "function");

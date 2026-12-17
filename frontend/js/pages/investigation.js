@@ -1,312 +1,50 @@
-import { api, ApiError } from "../api.js";
-import { clearActiveCase, getActiveCase } from "../case-state.js";
-import { escapeHtml, renderErrorState, renderLoadingState } from "../ui.js";
+import { api } from "../api.js";
+import { clearActiveCase, getActiveCase, setActiveCase } from "../case-state.js";
+import { splitCitations } from "../citation-chips.js";
 
 const maximumQuestionLength = 2000;
 const minimumTopK = 1;
 const maximumTopK = 100;
+const lastCaseStorageKey = "tracegraph.ask.last-case";
+const waitingMessage = "Searching the evidence and writing an answer. This can take up to 3 minutes on a laptop.";
 
-function renderNoCase(message = "Select or create a case before starting an investigation.") {
-  return `
-    <section class="empty-state" aria-labelledby="investigation-no-case-title">
-      <p class="eyebrow">CASE REQUIRED</p>
-      <h2 id="investigation-no-case-title">No active case selected</h2>
-      <p>${escapeHtml(message)}</p>
-      <a class="button button-primary" href="#cases">Open case management</a>
-    </section>
-  `;
-}
-
-function renderWorkspace(caseRecord) {
-  if (!caseRecord?.case_id) {
-    return renderNoCase();
+function createElement(tag, className = "", text = "") {
+  const element = document.createElement(tag);
+  if (className) {
+    element.className = className;
   }
-
-  return `
-    <div class="selected-case-summary">
-      <div>
-        <span class="eyebrow">ACTIVE CASE</span>
-        <strong>${escapeHtml(caseRecord.name)}</strong>
-        <code>${escapeHtml(caseRecord.case_id)}</code>
-      </div>
-      <a class="button" href="#cases">Switch case</a>
-    </div>
-    <div class="investigation-layout">
-      <section class="panel" aria-labelledby="investigation-form-heading">
-        <div class="panel-heading">
-          <div>
-            <h2 id="investigation-form-heading">Investigation query</h2>
-            <p>Retrieve evidence records from this case. Results are not AI-generated conclusions.</p>
-          </div>
-        </div>
-        <form id="investigation-form" data-case-id="${escapeHtml(caseRecord.case_id)}">
-          <div class="investigation-form-fields">
-            <label class="field-label" for="investigation-question">
-              Investigative question
-              <textarea
-                class="text-area"
-                id="investigation-question"
-                name="question"
-                required
-                maxlength="${maximumQuestionLength}"
-                placeholder="Ask a question to retrieve relevant case evidence"
-              ></textarea>
-              <small>Required · maximum ${maximumQuestionLength} characters</small>
-            </label>
-            <div class="investigation-options">
-              <label class="field-label" for="retrieval-mode">
-                Retrieval mode
-                <select class="text-field" id="retrieval-mode" name="retrieval_mode">
-                  <option value="tfidf">TF-IDF</option>
-                  <option value="hybrid" selected>Hybrid</option>
-                </select>
-              </label>
-              <label class="field-label" for="investigation-top-k">
-                Top-K results
-                <input
-                  class="text-field"
-                  id="investigation-top-k"
-                  name="top_k"
-                  type="number"
-                  min="${minimumTopK}"
-                  max="${maximumTopK}"
-                  step="1"
-                  value="5"
-                  required
-                >
-                <small>Choose ${minimumTopK}–${maximumTopK}</small>
-              </label>
-            </div>
-            <label class="investigation-checkbox" for="expand-graph">
-              <input id="expand-graph" name="expand_graph" type="checkbox" checked>
-              <span>
-                <strong>Include graph-expanded evidence</strong>
-                <small>Related records are identified separately from direct retrieval matches.</small>
-              </span>
-            </label>
-            <div class="investigation-submit-row">
-              <button class="button button-primary" id="investigation-submit" type="submit">Investigate</button>
-              <span class="quiet-label">Case-scoped · local retrieval</span>
-            </div>
-          </div>
-        </form>
-      </section>
-      <section class="panel investigation-results-panel" aria-labelledby="investigation-results-heading">
-        <div class="panel-heading">
-          <div>
-            <h2 id="investigation-results-heading">Investigation results</h2>
-            <p>Evidence, scores and source provenance returned by the backend.</p>
-          </div>
-        </div>
-        <div id="investigation-results" aria-live="polite">
-          <div class="empty-state compact-empty" role="status">
-            <p class="eyebrow">READY</p>
-            <h3>No investigation run</h3>
-            <p>Submit a question to retrieve evidence from this case.</p>
-          </div>
-        </div>
-      </section>
-    </div>
-  `;
+  element.textContent = text;
+  return element;
 }
 
-function displayScore(value) {
-  return Number.isFinite(value) ? String(value) : null;
-}
-
-function renderSourceReferences(title, references) {
-  const validReferences = Array.isArray(references)
-    ? references.filter((source) => source && typeof source === "object" && !Array.isArray(source))
-    : [];
-  if (validReferences.length === 0) {
-    return "";
+function clearElement(element) {
+  if (typeof element.replaceChildren === "function") {
+    element.replaceChildren();
+  } else {
+    element.textContent = "";
+    element.children = [];
   }
-
-  return `
-    <div class="result-source-list">
-      <h4>${escapeHtml(title)}</h4>
-      <ul>
-        ${validReferences.map((source) => `
-          <li>
-            ${source.filename ? `<span>${escapeHtml(source.filename)}</span>` : ""}
-            ${source.source_reference ? `<span>${escapeHtml(source.source_reference)}</span>` : ""}
-            ${source.uploaded_evidence_id ? `<span>Evidence ${escapeHtml(source.uploaded_evidence_id)}</span>` : ""}
-            ${source.record_id ? `<span>Record ${escapeHtml(source.record_id)}</span>` : ""}
-          </li>
-        `).join("")}
-      </ul>
-    </div>
-  `;
 }
 
-function renderFinding(finding) {
-  const isExpanded = finding.retrieval_role === "expanded";
-  const score = displayScore(finding.relevance_score);
-  const recordJson = JSON.stringify(finding.record, null, 2);
-  return `
-    <article class="investigation-result-card${isExpanded ? " is-expanded" : ""}">
-      <div class="investigation-result-header">
-        <span class="retrieval-role ${isExpanded ? "retrieval-role-expanded" : "retrieval-role-direct"}">
-          ${isExpanded ? "Graph-expanded · related evidence" : "Direct retrieval"}
-        </span>
-        ${score !== null ? `<span class="result-score">Score <strong>${escapeHtml(score)}</strong></span>` : ""}
-      </div>
-      <h3>${escapeHtml(finding.source_filename)}</h3>
-      <p class="result-record-reference">
-        ${escapeHtml(finding.evidence_id)}
-        ${finding.source_record_reference ? ` · ${escapeHtml(finding.source_record_reference)}` : ""}
-      </p>
-      <details class="result-details">
-        <summary>Inspect evidence and provenance</summary>
-        <dl class="result-provenance-grid">
-          <div>
-            <dt>Evidence ID</dt>
-            <dd>${escapeHtml(finding.evidence_id)}</dd>
-          </div>
-          ${finding.source_filename ? `<div><dt>Source filename</dt><dd>${escapeHtml(finding.source_filename)}</dd></div>` : ""}
-          ${finding.source_record_reference ? `<div><dt>Record reference</dt><dd>${escapeHtml(finding.source_record_reference)}</dd></div>` : ""}
-          ${score !== null ? `<div><dt>Relevance score</dt><dd>${escapeHtml(score)}</dd></div>` : ""}
-          ${Array.isArray(finding.uploaded_evidence_ids) && finding.uploaded_evidence_ids.length
-            ? `<div class="provenance-wide"><dt>Uploaded evidence IDs</dt><dd>${finding.uploaded_evidence_ids.map(escapeHtml).join("<br>")}</dd></div>`
-            : ""}
-          ${finding.relationship ? `<div class="provenance-wide"><dt>Graph relationship</dt><dd>${escapeHtml(finding.relationship)}</dd></div>` : ""}
-        </dl>
-        ${renderSourceReferences("Source references", finding.source_references)}
-        ${isExpanded ? `
-          <div class="expansion-provenance">
-            <h4>Graph expansion provenance</h4>
-            ${finding.expanded_from
-              ? `<p>Expanded from seed evidence <code>${escapeHtml(finding.expanded_from)}</code>.</p>`
-              : "<p>The backend did not provide an expansion seed.</p>"}
-            ${renderSourceReferences("Expansion seed sources", finding.expanded_from_sources)}
-          </div>
-        ` : ""}
-        <div class="result-record-data">
-          <h4>Extracted record</h4>
-          <pre><code>${escapeHtml(recordJson)}</code></pre>
-        </div>
-      </details>
-    </article>
-  `;
-}
-
-function renderMessageList(title, messages, kind) {
-  if (!Array.isArray(messages) || messages.length === 0) {
-    return "";
+function appendChildren(parent, ...children) {
+  for (const child of children) {
+    parent.append(child);
   }
-  const items = messages.filter((message) => typeof message === "string" && message.trim());
-  if (items.length === 0) {
-    return "";
-  }
-
-  return `
-    <section class="investigation-notice investigation-notice-${kind}" aria-label="${escapeHtml(title)}">
-      <h3>${escapeHtml(title)}</h3>
-      <ul>${items.map((message) => `<li>${escapeHtml(message)}</li>`).join("")}</ul>
-    </section>
-  `;
 }
 
-function renderValidation(validation) {
-  if (!validation || typeof validation !== "object" || Array.isArray(validation)) {
-    return "";
-  }
-  return `
-    <details class="backend-validation">
-      <summary>Backend validation details</summary>
-      <pre><code>${escapeHtml(JSON.stringify(validation, null, 2))}</code></pre>
-    </details>
-  `;
+function addManageLinks(parent, message) {
+  const hint = createElement("p", "ask-hint", message);
+  const casesLink = createElement("a", "button", "Cases");
+  casesLink.href = "#cases";
+  const evidenceLink = createElement("a", "button", "Files in this case");
+  evidenceLink.href = "#evidence";
+  const links = createElement("div", "ask-manage-links");
+  appendChildren(links, casesLink, evidenceLink);
+  appendChildren(parent, hint, links);
 }
 
-function renderResults(response, invalidFindingCount) {
-  const findings = response.retrieved_evidence.filter((finding) => (
-    isValidFinding(finding)
-  ));
-  const direct = findings.filter((finding) => finding.retrieval_role === "retrieved");
-  const expanded = findings.filter((finding) => finding.retrieval_role === "expanded");
-  const fallback = response.requested_mode === "hybrid"
-    && response.semantic_available === false
-    && response.retrieval_mode.includes("tfidf_fallback");
-  const statusLabel = typeof response.processing_status === "string"
-    ? response.processing_status.replaceAll("_", " ")
-    : "unknown";
-  const modeLabel = typeof response.retrieval_mode === "string"
-    ? response.retrieval_mode
-    : "not provided";
-  const fallbackNotice = fallback
-    ? `<section class="investigation-notice investigation-notice-warning" role="status">
-        <h3>Hybrid retrieval fallback</h3>
-        <p>Semantic retrieval was unavailable. The backend reports the effective retrieval mode as <strong>${escapeHtml(modeLabel)}</strong>.</p>
-      </section>`
-    : "";
-  const noResults = findings.length === 0
-    ? `<div class="empty-state compact-empty" role="status">
-        <p class="eyebrow">${escapeHtml(statusLabel)}</p>
-        <h3>${response.processing_status === "empty" ? "No extracted evidence is available" : "No evidence records returned"}</h3>
-        <p>${response.processing_status === "no_matches"
-          ? "The backend found no matching records for this question."
-          : "The backend returned no evidence records for this investigation."}</p>
-      </div>`
-    : "";
-
-  return `
-    <div class="investigation-result-summary">
-      <span class="state-chip result-status result-status-${escapeHtml(response.processing_status)}">${escapeHtml(statusLabel)}</span>
-      <dl>
-        <div><dt>Requested mode</dt><dd>${escapeHtml(response.requested_mode)}</dd></div>
-        <div><dt>Effective mode</dt><dd>${escapeHtml(modeLabel)}</dd></div>
-        <div><dt>Top-K</dt><dd>${escapeHtml(response.top_k)}</dd></div>
-        <div><dt>Graph expansion</dt><dd>${response.expand_graph ? "Enabled" : "Disabled"}</dd></div>
-      </dl>
-      <div class="result-question"><strong>Question</strong><p>${escapeHtml(response.question)}</p></div>
-    </div>
-    ${fallbackNotice}
-    ${invalidFindingCount > 0
-      ? `<p class="investigation-notice investigation-notice-warning" role="status">${invalidFindingCount} result record(s) were omitted because required evidence or retrieval-role fields were missing or invalid.</p>`
-      : ""}
-    ${renderMessageList("Warnings", response.warnings, "warning")}
-    ${renderMessageList("Processing issues", response.errors, "error")}
-    ${noResults}
-    ${direct.length ? `
-      <section class="result-group" aria-labelledby="direct-results-heading">
-        <div class="result-group-heading">
-          <h3 id="direct-results-heading">Directly retrieved evidence</h3>
-          <span>${direct.length}</span>
-        </div>
-        <div class="investigation-result-list">${direct.map(renderFinding).join("")}</div>
-      </section>
-    ` : ""}
-    ${expanded.length ? `
-      <section class="result-group" aria-labelledby="expanded-results-heading">
-        <div class="result-group-heading">
-          <h3 id="expanded-results-heading">Graph-expanded evidence</h3>
-          <span>${expanded.length}</span>
-        </div>
-        <p class="expanded-group-note">These records were introduced through graph expansion, not as direct question matches.</p>
-        <div class="investigation-result-list">${expanded.map(renderFinding).join("")}</div>
-      </section>
-    ` : ""}
-    ${response.limitation ? `<p class="investigation-limitation">${escapeHtml(response.limitation)}</p>` : ""}
-    ${renderValidation(response.validation)}
-  `;
-}
-
-function isCurrentRequest(container, state, requestId, caseId) {
-  return state.pageIsMounted
-    && requestId === state.requestSequence
-    && container.isConnected
-    && getActiveCase()?.case_id === caseId;
-}
-
-function isValidSourceReference(source) {
-  return source
-    && typeof source === "object"
-    && !Array.isArray(source)
-    && typeof source.uploaded_evidence_id === "string"
-    && typeof source.record_id === "string"
-    && typeof source.filename === "string"
-    && typeof source.source_reference === "string";
+function appendText(parent, text, className = "") {
+  parent.append(createElement("span", className, text));
 }
 
 function isValidFinding(finding) {
@@ -315,57 +53,347 @@ function isValidFinding(finding) {
     && typeof finding === "object"
     && typeof finding.evidence_id === "string"
     && typeof finding.source_filename === "string"
-    && typeof finding.source_record_reference === "string"
     && Number.isInteger(finding.row_number)
-    && Number.isFinite(finding.relevance_score)
-    && Array.isArray(finding.uploaded_evidence_ids)
-    && finding.uploaded_evidence_ids.every((id) => typeof id === "string")
-    && Array.isArray(finding.source_references)
-    && finding.source_references.every(isValidSourceReference)
-    && Array.isArray(finding.expanded_from_sources)
-    && finding.expanded_from_sources.every(isValidSourceReference)
-    && (finding.expanded_from === null || typeof finding.expanded_from === "string")
-    && (finding.relationship === null || typeof finding.relationship === "string")
     && finding.record
     && typeof finding.record === "object"
-    && !Array.isArray(finding.record)
-    && ["retrieved", "expanded"].includes(finding.retrieval_role),
+    && !Array.isArray(finding.record),
   );
 }
 
-async function submitInvestigation(event, container, state) {
+function renderEvidence(findings, parent, state) {
+  const details = createElement("details", "ask-evidence");
+  const summary = createElement("summary", "", `Files used (${findings.length})`);
+  details.append(summary);
+  const list = createElement("div", "ask-evidence-list");
+  for (const finding of findings) {
+    const article = createElement("article", "ask-evidence-record");
+    article.id = `evidence-record-${finding.evidence_id}`;
+    article.tabIndex = -1;
+    state.recordElements.set(finding.evidence_id, article);
+
+    const heading = createElement("h3", "", finding.source_filename);
+    const reference = createElement(
+      "p",
+      "ask-evidence-reference",
+      `${finding.evidence_id} · Row ${finding.row_number}`,
+    );
+    const recordDetails = createElement("details", "ask-record-details");
+    recordDetails.append(createElement("summary", "", "Details"));
+    const content = createElement("pre", "ask-evidence-content");
+    content.textContent = JSON.stringify(finding.record, null, 2);
+    appendChildren(recordDetails, content);
+    appendChildren(article, heading, reference, recordDetails);
+    list.append(article);
+  }
+  details.append(list);
+  parent.append(details);
+}
+
+function renderAnswer(answerResult, findings, responseLimitation, parent, state) {
+  const card = createElement("section", "ask-answer-card");
+  const header = createElement("div", "ask-answer-header");
+  header.append(createElement("h2", "", "Answer"));
+
+  const available = answerResult && answerResult.available === true;
+  const badgeText = !available
+    ? "Sources not checked"
+    : answerResult.valid
+      ? "Citations found in the evidence"
+      : "Warning: some citations were not found in the evidence";
+  const badge = createElement(
+    "span",
+    `ask-validation-badge ${!available ? "is-unavailable" : answerResult.valid ? "is-valid" : "is-invalid"}`,
+    badgeText,
+  );
+  header.append(badge);
+  card.append(header);
+
+  if (!available) {
+    card.append(createElement(
+      "p",
+      "ask-unavailable-message",
+      "The local AI model is not running. Start Ollama and try again.",
+    ));
+  } else {
+    const answerText = createElement("div", "ask-answer-text");
+    const knownIds = findings.map((finding) => finding.evidence_id);
+    const sourceLabels = new Map();
+    for (const part of splitCitations(answerResult.answer || "", knownIds)) {
+      if (part.kind === "text") {
+        appendText(answerText, part.text);
+        continue;
+      }
+
+      if (!sourceLabels.has(part.id)) {
+        sourceLabels.set(part.id, `Source ${sourceLabels.size + 1}`);
+      }
+      const sourceLabel = sourceLabels.get(part.id);
+      const citation = createElement(
+        "button",
+        `citation-chip${part.found ? "" : " citation-chip-missing"}`,
+        part.found ? sourceLabel : `${sourceLabel} · not found`,
+      );
+      citation.type = "button";
+      citation.title = part.id;
+      if (!part.found) {
+        citation.disabled = true;
+        citation.setAttribute("aria-label", `${sourceLabel}: ${part.id} not found in the retrieved files`);
+      } else {
+        citation.setAttribute("aria-label", `${sourceLabel}: ${part.id}`);
+        citation.addEventListener("click", () => {
+          const record = state.recordElements.get(part.id);
+          if (!record) {
+            return;
+          }
+          const evidenceList = record.closest("details");
+          if (evidenceList) {
+            evidenceList.open = true;
+          }
+          record.scrollIntoView({ behavior: "smooth", block: "center" });
+          record.classList.add("is-highlighted");
+          window.setTimeout(() => record.classList.remove("is-highlighted"), 2200);
+        });
+      }
+      answerText.append(citation);
+    }
+    card.append(answerText);
+
+    if (!answerResult.valid && Array.isArray(answerResult.invalid_cited_ids)
+      && answerResult.invalid_cited_ids.length) {
+      const invalidIds = createElement("p", "ask-invalid-ids");
+      invalidIds.textContent = `Unverified IDs: ${answerResult.invalid_cited_ids.join(", ")}`;
+      card.append(invalidIds);
+    }
+  }
+
+  const limitation = answerResult?.limitation || responseLimitation;
+  if (limitation) {
+    card.append(createElement("p", "ask-limitation", limitation));
+  }
+  parent.append(card);
+}
+
+function renderResults(response, parent, state) {
+  clearElement(parent);
+  state.recordElements.clear();
+  const findings = Array.isArray(response.retrieved_evidence)
+    ? response.retrieved_evidence.filter(isValidFinding)
+    : [];
+  renderAnswer(response.answer, findings, response.limitation, parent, state);
+  if (findings.length) {
+    renderEvidence(findings, parent, state);
+  } else {
+    parent.append(createElement(
+      "p",
+      "ask-no-evidence",
+      "No matching files were found. Try a different question or add files to this case.",
+    ));
+  }
+  const invalidCount = response.retrieved_evidence.length - findings.length;
+  if (invalidCount > 0) {
+    parent.append(createElement(
+      "p",
+      "ask-hint",
+      `${invalidCount} returned record(s) were omitted because required fields were missing or invalid. Refresh the files in Manage before asking again.`,
+    ));
+  }
+}
+
+function renderForm(workspace, container, state) {
+  clearElement(workspace);
+  const form = createElement("form", "panel ask-form");
+  form.id = "investigation-form";
+
+  const questionLabel = createElement("label", "field-label", "Ask about this case");
+  questionLabel.htmlFor = "investigation-question";
+  const question = createElement("textarea", "text-area ask-question");
+  question.id = "investigation-question";
+  question.name = "question";
+  question.required = true;
+  question.maxLength = maximumQuestionLength;
+  question.placeholder = "Ask a question about the case evidence";
+  questionLabel.append(question);
+  questionLabel.append(createElement("small", "", `Maximum ${maximumQuestionLength} characters`));
+  form.append(questionLabel);
+
+  const advanced = createElement("details", "ask-advanced-options");
+  advanced.append(createElement("summary", "", "Details"));
+  const options = createElement("div", "ask-options-grid");
+
+  const modeLabel = createElement("label", "field-label", "Retrieval mode");
+  modeLabel.htmlFor = "retrieval-mode";
+  const mode = createElement("select", "text-field");
+  mode.id = "retrieval-mode";
+  mode.name = "retrieval_mode";
+  for (const [value, label] of [["hybrid", "Hybrid"], ["tfidf", "TF-IDF"]]) {
+    const option = createElement("option", "", label);
+    option.value = value;
+    mode.append(option);
+  }
+  mode.value = "hybrid";
+  modeLabel.append(mode);
+
+  const topKLabel = createElement("label", "field-label", "Top-K results");
+  topKLabel.htmlFor = "investigation-top-k";
+  const topK = createElement("input", "text-field");
+  topK.id = "investigation-top-k";
+  topK.name = "top_k";
+  topK.type = "number";
+  topK.min = String(minimumTopK);
+  topK.max = String(maximumTopK);
+  topK.step = "1";
+  topK.value = "5";
+  topKLabel.append(topK);
+  appendChildren(options, modeLabel, topKLabel);
+
+  const graphLabel = createElement("label", "investigation-checkbox");
+  const graph = createElement("input");
+  graph.type = "checkbox";
+  graph.id = "expand-graph";
+  graph.name = "expand_graph";
+  graph.checked = true;
+  appendChildren(graphLabel, graph, createElement("span", "", "Include related records"));
+  options.append(graphLabel);
+  advanced.append(options);
+  form.append(advanced);
+
+  const actions = createElement("div", "ask-submit-row");
+  const submitButton = createElement("button", "button button-primary", "Ask");
+  submitButton.type = "submit";
+  submitButton.id = "investigation-submit";
+  actions.append(submitButton);
+  form.append(actions);
+  workspace.append(form);
+
+  const status = createElement("p", "ask-status");
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  workspace.append(status);
+
+  let results = container.querySelector("#investigation-results");
+  if (!results) {
+    results = createElement("div");
+    results.id = "investigation-results";
+    workspace.append(results);
+  }
+  state.status = status;
+  state.results = results;
+  state.form = form;
+}
+
+async function loadSelectedCase(caseRecord, workspace, container, state) {
+  const requestId = ++state.requestSequence;
+  state.selectedCaseId = caseRecord.case_id;
+  state.selectedCase = caseRecord;
+  setActiveCase(caseRecord);
+  window.localStorage?.setItem(lastCaseStorageKey, caseRecord.case_id);
+  workspace.textContent = "Checking this case for evidence…";
+
+  try {
+    const evidence = await api.listEvidence(caseRecord.case_id);
+    if (!isCurrentRequest(container, state, requestId, caseRecord.case_id)) {
+      return;
+    }
+    if (!Array.isArray(evidence)) {
+      throw new Error("The API returned an invalid evidence list.");
+    }
+    if (evidence.length === 0) {
+      clearElement(workspace);
+      addManageLinks(workspace, "This case has no files yet. Add files before asking a question.");
+      return;
+    }
+    renderForm(workspace, container, state);
+  } catch (error) {
+    if (!isCurrentRequest(container, state, requestId, caseRecord.case_id)) {
+      return;
+    }
+    clearElement(workspace);
+    addManageLinks(workspace, `Could not check this case's files: ${error.message} Check the case and try again.`);
+  }
+}
+
+function isCurrentRequest(container, state, requestId, caseId) {
+  return state.pageIsMounted
+    && requestId === state.requestSequence
+    && container.isConnected
+    && state.selectedCaseId === caseId;
+}
+
+async function loadCases(container, state) {
+  const workspace = container.querySelector("#investigation-workspace");
+  const casePicker = container.querySelector("#ask-case-select");
+  try {
+    const cases = await api.listCases();
+    if (!state.pageIsMounted || !container.isConnected) {
+      return;
+    }
+    if (!Array.isArray(cases) || cases.some((item) => (
+      !item || typeof item.case_id !== "string" || typeof item.name !== "string"
+    ))) {
+      throw new Error("The API returned an invalid case list.");
+    }
+    state.cases = cases;
+
+    clearElement(casePicker);
+    casePicker.disabled = cases.length === 0;
+    for (const record of cases) {
+      const option = createElement("option", "", record.name);
+      option.value = record.case_id;
+      casePicker.append(option);
+    }
+    if (!cases.length) {
+      state.selectedCaseId = null;
+      state.selectedCase = null;
+      clearActiveCase();
+      clearElement(workspace);
+      addManageLinks(workspace, "Create a case and upload evidence before asking a question.");
+      return;
+    }
+
+    const rememberedId = window.localStorage?.getItem(lastCaseStorageKey);
+    const activeId = getActiveCase()?.case_id;
+    const chosen = cases.find((record) => record.case_id === rememberedId)
+      || cases.find((record) => record.case_id === activeId)
+      || cases[0];
+    casePicker.value = chosen.case_id;
+    await loadSelectedCase(chosen, workspace, container, state);
+  } catch (error) {
+    if (!state.pageIsMounted || !container.isConnected) {
+      return;
+    }
+    clearElement(workspace);
+    addManageLinks(workspace, `Could not load cases: ${error.message} Check the connection and try again.`);
+  }
+}
+
+async function submitQuestion(event, container, state) {
   event.preventDefault();
   const form = event.target;
   if (form.getAttribute("aria-busy") === "true") {
     return;
   }
-  const caseRecord = getActiveCase();
   const questionInput = form.elements.namedItem("question");
   const topKInput = form.elements.namedItem("top_k");
   const question = questionInput.value.trim();
   const topK = Number(topKInput.value);
-
-  questionInput.setCustomValidity(question ? "" : "Enter an investigative question.");
+  questionInput.setCustomValidity(question ? "" : "Enter a question.");
   topKInput.setCustomValidity(
     Number.isInteger(topK) && topK >= minimumTopK && topK <= maximumTopK
       ? ""
       : `Enter a whole number from ${minimumTopK} to ${maximumTopK}.`,
   );
-  if (!form.reportValidity()) {
-    return;
-  }
-  if (!caseRecord?.case_id || form.dataset.caseId !== caseRecord.case_id) {
+  if (!form.reportValidity() || !state.selectedCase) {
     return;
   }
 
   const requestId = ++state.requestSequence;
-  const caseId = caseRecord.case_id;
-  const resultRegion = container.querySelector("#investigation-results");
+  const caseId = state.selectedCase.case_id;
   const submitButton = form.querySelector("#investigation-submit");
   submitButton.disabled = true;
-  submitButton.textContent = "Investigating…";
+  submitButton.textContent = "Asking…";
   form.setAttribute("aria-busy", "true");
-  resultRegion.innerHTML = renderLoadingState(`Investigating active case "${caseRecord.name}".`);
+  state.status.textContent = waitingMessage;
+  clearElement(state.results);
 
   try {
     const response = await api.investigateCase(caseId, {
@@ -373,6 +401,7 @@ async function submitInvestigation(event, container, state) {
       retrieval_mode: form.elements.namedItem("retrieval_mode").value,
       top_k: topK,
       expand_graph: form.elements.namedItem("expand_graph").checked,
+      generate_answer: true,
     });
     if (!isCurrentRequest(container, state, requestId, caseId)) {
       return;
@@ -381,54 +410,39 @@ async function submitInvestigation(event, container, state) {
       !response
       || typeof response !== "object"
       || response.case_id !== caseId
-      || typeof response.question !== "string"
-      || !["tfidf", "hybrid"].includes(response.requested_mode)
-      || typeof response.retrieval_mode !== "string"
-      || !Number.isInteger(response.top_k)
-      || typeof response.expand_graph !== "boolean"
-      || !["completed", "partial", "empty", "no_matches"].includes(response.processing_status)
-      || typeof response.semantic_available !== "boolean"
       || !Array.isArray(response.retrieved_evidence)
-      || !Array.isArray(response.errors)
-      || !Array.isArray(response.warnings)
-      || !response.validation
-      || typeof response.validation !== "object"
-      || Array.isArray(response.validation)
-      || typeof response.limitation !== "string"
     ) {
-      throw new Error("The API returned an invalid investigation response. No results were displayed.");
+      throw new Error("The API returned an invalid investigation response.");
     }
-
-    const invalidFindingCount = response.retrieved_evidence.filter((finding) => !isValidFinding(finding)).length;
-    resultRegion.innerHTML = renderResults(response, invalidFindingCount);
+    renderResults(response, state.results, state);
+    state.status.textContent = "";
   } catch (error) {
     if (!isCurrentRequest(container, state, requestId, caseId)) {
       return;
     }
-    if (error instanceof ApiError && error.status === 404) {
-      state.caseNotice = "This case is no longer available. Select or create another case before investigating.";
-      clearActiveCase();
-      return;
-    }
-    resultRegion.innerHTML = renderErrorState("Investigation failed", error.message);
+    state.status.textContent = `The question could not be completed: ${error.message} Check the selected case and try again.`;
   } finally {
     if (isCurrentRequest(container, state, requestId, caseId)) {
       form.removeAttribute("aria-busy");
       submitButton.disabled = false;
-      submitButton.textContent = "Investigate";
+      submitButton.textContent = "Ask";
     }
   }
 }
 
 export function renderInvestigation() {
   return `
-    <header class="page-heading">
-      <div>
-        <p class="eyebrow">FORENSIC REVIEW</p>
-        <h1>Investigation</h1>
-        <p>Case-scoped evidence retrieval with source-level provenance.</p>
-      </div>
-    </header>
+    <ol class="ask-steps" aria-label="How to ask about a case">
+      <li><span>1</span>Pick a case</li>
+      <li><span>2</span>Ask a question</li>
+      <li><span>3</span>Read the answer and check the sources.</li>
+    </ol>
+    <div class="ask-case-picker">
+      <label class="field-label" for="ask-case-select">Pick a case</label>
+      <select class="text-field" id="ask-case-select" disabled>
+        <option>Loading cases…</option>
+      </select>
+    </div>
     <div id="investigation-workspace"></div>
   `;
 }
@@ -437,33 +451,44 @@ export function mountInvestigationPage(container) {
   const state = {
     pageIsMounted: true,
     requestSequence: 0,
-    caseNotice: null,
+    selectedCaseId: null,
+    selectedCase: null,
+    recordElements: new Map(),
   };
-  const renderActiveCase = () => {
-    state.requestSequence += 1;
-    const caseRecord = getActiveCase();
-    if (caseRecord) {
-      state.caseNotice = null;
+  const casePicker = container.querySelector("#ask-case-select");
+  const workspace = container.querySelector("#investigation-workspace");
+
+  const handleCaseChange = () => {
+    const selected = state.cases?.find((record) => record.case_id === casePicker.value);
+    if (selected) {
+      loadSelectedCase(selected, workspace, container, state);
     }
-    container.querySelector("#investigation-workspace").innerHTML = caseRecord
-      ? renderWorkspace(caseRecord)
-      : renderNoCase(state.caseNotice || undefined);
   };
-  const handleCaseChange = () => renderActiveCase();
+  const handleActiveCaseChange = (event) => {
+    const changedCase = state.cases?.find(
+      (record) => record.case_id === event.detail?.case_id,
+    );
+    if (changedCase && changedCase.case_id !== state.selectedCaseId) {
+      casePicker.value = changedCase.case_id;
+      loadSelectedCase(changedCase, workspace, container, state);
+    }
+  };
   const handleSubmit = (event) => {
     if (event.target.id === "investigation-form") {
-      submitInvestigation(event, container, state);
+      submitQuestion(event, container, state);
     }
   };
 
+  casePicker.addEventListener("change", handleCaseChange);
+  window.addEventListener("tracegraph:active-case-changed", handleActiveCaseChange);
   container.addEventListener("submit", handleSubmit);
-  window.addEventListener("tracegraph:active-case-changed", handleCaseChange);
-  renderActiveCase();
+  loadCases(container, state);
 
   return () => {
     state.pageIsMounted = false;
     state.requestSequence += 1;
+    casePicker.removeEventListener("change", handleCaseChange);
+    window.removeEventListener("tracegraph:active-case-changed", handleActiveCaseChange);
     container.removeEventListener("submit", handleSubmit);
-    window.removeEventListener("tracegraph:active-case-changed", handleCaseChange);
   };
 }
