@@ -170,6 +170,50 @@ Install Ollama from [ollama.com/download](https://ollama.com/download), start th
 ollama pull gemma3:4b
 ```
 
+## Quick start (web app)
+
+Install [Ollama](https://ollama.com/download) and download the local model:
+
+```bat
+ollama pull gemma3:4b
+```
+
+From the project root, activate the virtual environment created above:
+
+```bat
+.venv\Scripts\activate
+```
+
+Start each server in a separate terminal, activating the virtual environment in each:
+
+```bat
+python -m uvicorn backend.app.main:app --reload
+```
+
+```bat
+python -m http.server 5173 --bind 127.0.0.1 --directory frontend
+```
+
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173), create a case, upload the files from
+`data\case_alpha`, and use **Ask** to ask a question about the case. The report server on
+port 8001 is optional; it is only needed to open the advanced Case Alpha report.
+
+The Ask flow uses hybrid retrieval to find case records, a local Ollama LLM to write an
+answer, and citation validation to check that cited IDs exist in the retrieved records.
+Identity, intent and prompt-injection questions are refused by keyword rules. If a question
+names an entity that is absent from the retrieved records, the app returns "insufficient
+evidence" without asking the LLM to answer.
+
+## Limitations
+
+- Citation validation proves that cited records exist in the retrieved results; it does not
+  prove that those records support the answer's claims.
+- Small local models can be wrong.
+- Answer generation can take 1–3 minutes on CPU.
+- Web-app cases do not receive the timeline, correlation or contradiction analysis. Run
+  `python -m scripts.run_workbench --case data\case_alpha` for that analysis.
+- Keyword guards catch common phrasings, not every paraphrase.
+
 Generate a cited answer for Case Alpha (retrieval and generation are both local):
 
 ```bat
@@ -199,39 +243,14 @@ Then open `http://127.0.0.1:8000/dashboard.html` in your browser. The dashboard 
 
 Run `setup_windows.bat` for environment setup and the initial analysis. Use `run_tracegraph.bat` to rerun the analysis and start the local dashboard server.
 
-### Frontend case and evidence workspace (Phases 5.1-5.4)
+### Web app
 
-The separate `frontend` directory contains a responsive HTML/CSS/vanilla JavaScript application. Cases and Evidence use the local API, and Investigation submits case-scoped TF-IDF or Hybrid retrieval requests to the existing forensic engine. Investigation results show backend-reported status, warnings, scores, direct and graph-expanded records, and available provenance; the frontend does not request generated answers. The API can optionally generate a cited answer when `generate_answer` is true in an investigation request. The Dashboard derives case counts, evidence counts, processing status, and recent cases from the existing APIs; a recent activity feed is unavailable and is not fabricated. Reports links to the existing static `case_alpha` report and distinguishes it from live investigations. Settings remains informational. The selected case is held while navigating the application. The generated report at `outputs\case_alpha\dashboard.html` is preserved.
-
-Start the backend, frontend and static report server in separate Command Prompt windows from the project root. The backend uses the configured local SQLite database and evidence directory:
-
-Activate the virtual environment in each window before running the commands:
-
-```bat
-.venv\Scripts\activate
-```
-
-In the first window, start the backend:
-
-```bat
-python -m uvicorn backend.app.main:app --reload
-```
-
-In the second window, start the frontend:
-
-```bat
-python -m http.server 5173 --bind 127.0.0.1 --directory frontend
-```
-
-In a third window, serve the existing generated report on port 8001:
-
-```bat
-python -m scripts.serve_dashboard --case case_alpha --port 8001
-```
-
-Open `http://127.0.0.1:5173` in a browser. Use this exact local origin because the API and report server allow the development frontend origin `http://127.0.0.1:5173` for cross-origin requests. Keep all three servers running; press `Ctrl+C` in each window to stop them. Serve the page over HTTP rather than opening `index.html` directly, so browser ES modules load correctly. Reports checks the fixed report URL and handles an offline server or missing report without exposing arbitrary filesystem paths.
-
-On the Cases page, create/select a case to make it active. The Evidence page only lists or uploads files for that active case. Deleting a case also deletes its evidence metadata and stored originals, as described in the confirmation dialog.
+The frontend is a responsive HTML/CSS/vanilla JavaScript application. **Ask** selects a case,
+retrieves relevant records and displays a generated answer with clickable citations and source
+records. **Manage** contains the Cases and Files in this case pages. The advanced Case Alpha
+report is a separate static workbench output; its optional server uses port 8001. Serve the
+frontend over HTTP as shown in [Quick start (web app)](#quick-start-web-app), rather than
+opening `index.html` directly, so browser ES modules load correctly.
 
 ### Local case-management, evidence and investigation API (Phases 2-4)
 
@@ -293,12 +312,10 @@ temporal correlation workbench. Generated answers are a convenience, not forensi
 
 ### End-to-end demonstration
 
-1. Start the backend, frontend and static report server using the commands above, then open `http://127.0.0.1:5173`.
-2. In **Cases**, create and select a case.
-3. In **Evidence**, upload at least two supported files, such as a CSV and a JSON file. Review their processing status, SHA-256 hashes and metadata, then download an original file.
-4. In **Investigation**, ask a question that matches one record, first using **TF-IDF** and then **Hybrid**. If the local embedding model is unavailable, confirm the response identifies the TF-IDF fallback.
-5. Inspect result provenance. When another record shares a recognized entity with a direct match, graph-expanded results are labeled separately and show the seed evidence and source references.
-6. In **Reports**, open the generated Case Alpha static dashboard. This offline workbench output is separate from API-managed cases and live investigations.
+1. Start the backend and frontend using [Quick start (web app)](#quick-start-web-app), then open `http://127.0.0.1:5173`.
+2. In **Ask**, create a case, upload files from `data\case_alpha`, and ask a question.
+3. Check the answer's citation chips and open the matching source records. Use **Manage** to review cases or files.
+4. Optionally start the report server on port 8001 to open the advanced Case Alpha static report. It is separate from API-managed cases.
 
 Run the ingestion tests or full suite from the project root:
 
@@ -307,6 +324,9 @@ python -m pytest tests\test_evidence_ingestion.py tests\test_backend_api.py
 python -m pytest tests\test_investigation_api.py
 python -m pytest
 ```
+
+On a fresh checkout, one test requires the workbench output to exist first. Run
+`python -m scripts.run_workbench --case data\case_alpha` once before running the tests.
 
 Run the dependency-free frontend unit tests from `frontend` (Node.js required):
 
